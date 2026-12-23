@@ -11,7 +11,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { PUCK_LIGHT, kitDims, kitProblem, wantsKit } from '../core/lampKit';
+import { PUCK_LIGHT, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog } from './images';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
@@ -406,6 +406,13 @@ function buildFields() {
       t.id = 'cutoutNote';
       host.appendChild(t);
     }
+    if (f.key === 'lampDiameter') {
+      const t = document.createElement('div');
+      t.className = 'kit-alert';
+      t.id = 'kitAlertPanel';
+      t.hidden = true;
+      host.appendChild(t);
+    }
     if (f.key === 'puckHeight') {
       const t = document.createElement('div');
       t.className = 'light-note';
@@ -525,6 +532,7 @@ function syncOutputs(force = false) {
   $('presetRow').hidden = litho;
   $('lithoTips').hidden = !litho;
   updateLithoWarn();
+  updateKitAlert();
   ($('mode') as HTMLSelectElement).value = params.mode;
   $('reliefCap').textContent = litho ? 'backlit' : 'relief';
   updateDims();
@@ -649,6 +657,37 @@ function toolInfo(s: ReliefStats): string {
 tool   ${name}: can't reach ${(100 * s.missedFrac).toFixed(1)} % (up to ${fmtLen(s.maxLeft ?? 0)} left)${after}`;
 }
 
+/** red warning over the 3D view and in the panel when the base and lid can't be made, with a button that fixes it */
+function updateKitAlert() {
+  const issue = wantsKit(params) ? kitIssue(params, fmtLen) : null;
+  for (const k of ['lampDiameter', 'lithoMax'] as const) inputs.get(k)?.input.parentElement?.classList.toggle('bad', issue?.key === k);
+  for (const id of ['kitAlert', 'kitAlertPanel']) {
+    const box = $(id);
+    box.hidden = !issue;
+    if (!issue) {
+      box.replaceChildren();
+      continue;
+    }
+    // unchanged: leave it, so its button keeps the focus and screen readers don't repeat it
+    const key = issue.title + issue.text;
+    if (box.dataset.key === key && box.childElementCount) continue;
+    box.dataset.key = key;
+    const title = document.createElement('strong');
+    title.textContent = `⚠ ${issue.title}`;
+    const text = document.createElement('span');
+    text.textContent = issue.text;
+    const fix = document.createElement('button');
+    fix.type = 'button';
+    fix.textContent = `Set ${issue.key === 'lampDiameter' ? 'lamp diameter' : 'max thickness'} to ${fmtLen(issue.value)}`;
+    fix.addEventListener('click', () => {
+      params[issue.key] = issue.value;
+      syncInputs();
+      onParamsChanged();
+    });
+    box.replaceChildren(title, text, fix);
+  }
+}
+
 /** warns about thicknesses outside what prints and lights well (white PLA, 0.4 mm nozzle) */
 function updateLithoWarn() {
   const box = $('lithoWarn');
@@ -659,8 +698,6 @@ function updateLithoWarn() {
     if (params.lithoMax - params.lithoMin < 1.5)
       msgs.push(`Only ${fmtLen(Math.max(0, params.lithoMax - params.lithoMin))} between min and max thickness: the picture will look flat. About ${fmtLen(2)} or more works best.`);
   }
-  const kit = wantsKit(params) ? kitProblem(params, fmtLen) : null;
-  if (kit) msgs.push(kit);
   box.textContent = msgs.join('\n');
   box.style.whiteSpace = 'pre-line';
   box.hidden = msgs.length === 0;

@@ -106,12 +106,37 @@ export function minKitDiameter(puckDiameter: number, puckHeight: number): number
   return Math.ceil(2 * (puckDiameter / 2 + PUCK_GAP + armThickness(puckDiameter / 2, deck) + SLOT + 2 + 3.7));
 }
 
+export interface KitIssue {
+  title: string;
+  text: string;
+  /** the setting at fault and the smallest value that works */
+  key: 'lampDiameter' | 'lithoMax';
+  value: number;
+}
+
 /** what stops a base and lid from being made with these settings, or null */
-export function kitProblem(p: ReliefParams, len: (mm: number) => string = (mm) => `${mm} mm`): string | null {
+export function kitIssue(p: ReliefParams, len: (mm: number) => string = (mm) => `${mm} mm`): KitIssue | null {
   const min = minKitDiameter(p.puckDiameter, p.puckHeight);
-  if (p.lampDiameter < min) return `A ${len(p.puckDiameter)} puck light needs a lamp diameter of at least ${len(min)} for the snap-on base.`;
-  if (lithoRange(p).tMax < KIT_MIN_WALL) return `The snap-on base and lid need a max thickness of at least ${len(KIT_MIN_WALL)}: their groove is cut into the shade's edge.`;
+  if (p.lampDiameter < min)
+    return {
+      title: 'Lamp diameter too small for this puck light',
+      text: `A ${len(p.puckDiameter)} puck light needs a lamp diameter of at least ${len(min)}. Yours is ${len(p.lampDiameter)}, so the base and lid can't be made.`,
+      key: 'lampDiameter',
+      value: min,
+    };
+  if (lithoRange(p).tMax < KIT_MIN_WALL)
+    return {
+      title: 'Shade too thin for the snap-on base and lid',
+      text: `They need a max thickness of at least ${len(KIT_MIN_WALL)}, because their groove is cut into the shade's edge.`,
+      key: 'lithoMax',
+      value: KIT_MIN_WALL,
+    };
   return null;
+}
+
+export function kitProblem(p: ReliefParams): string | null {
+  const i = kitIssue(p);
+  return i && `${i.title}. ${i.text}`;
 }
 
 type Pt = [number, number];

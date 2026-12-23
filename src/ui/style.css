@@ -117,6 +117,14 @@ div.cam-note { margin: 2px 0 4px; }
 .row.lib { grid-template-columns: 112px 1fr auto; }
 .row.lib select { min-width: 0; }
 .lib-btns { display: flex; gap: 4px; }
+.kit-alert { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; border: 2px solid #ff6b57; border-radius: 8px; background: #4a1712; color: #ffe3de; font-size: 13px; }
+.kit-alert strong { color: #fff; font-size: 14px; }
+.kit-alert button { margin-top: 4px; }
+#kitAlert { position: absolute; z-index: 2; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100% - 24px)); padding: 14px 18px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); font-size: 14.5px; }
+#kitAlert strong { font-size: 17px; }
+#kitAlertPanel { margin: 4px 0 8px; }
+.row.bad label { color: #ff9a8a; }
+.row.bad input.num { border-color: #ff6b57; box-shadow: 0 0 0 1px #ff6b57; }
 .light-note { font-size: 12.5px; color: var(--muted); margin: 2px 0 8px; }
 .light-note a { color: var(--accent); }
 #camWarn { white-space: pre-line; margin-top: 8px; }

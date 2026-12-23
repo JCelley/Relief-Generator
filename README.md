@@ -129,7 +129,7 @@ Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder
 The base holds the puck light in a snap-in pocket with a cord channel at the back; the vented lid closes the top. Both click into a small groove inside each end of the shade, so the lamp holds together when you pick it up. The groove is added to the shade while this option is on, and the solid bands are at least 4 mm tall to carry it, so print all three parts from the same settings.
 
 - **Puck light Ø** and **Puck light height** start at 59.52 × 8.11 mm, measured on the 3DZWMAN light. For another puck light, type in its caliper measurements and the pocket, spring arms and base height follow. The cord channel takes cords up to about 3 mm.
-- The shade must be wide enough for the puck (79 mm inside for the 3DZWMAN) and Max thickness at least 2 mm; the panel says so if not.
+- The shade must be wide enough for the puck (79 mm inside for the 3DZWMAN) and Max thickness at least 2 mm; a red warning says so if not, with a button that sets the smallest size that works.
 - Print the base and lid in PETG with 3 walls and 15 % infill, no supports. Both STLs already lie the right way up. Print the shade in white PLA as usual.
 - **Lamp** in the 3D view shows the whole lamp assembled, pulled apart, or the shade alone.
 

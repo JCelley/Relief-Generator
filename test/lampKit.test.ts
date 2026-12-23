@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import loadManifold, { type Manifold, type ManifoldToplevel } from 'manifold-3d';
 import { DEFAULT_PARAMS, type ReliefParams } from '../src/core/params';
-import { buildKit, kitDims, kitPlacement, kitProblem, minKitDiameter, moved, PUCK_LIGHT } from '../src/core/lampKit';
+import { buildKit, kitDims, kitIssue, kitPlacement, kitProblem, minKitDiameter, moved, PUCK_LIGHT } from '../src/core/lampKit';
 import { lithophaneGrid, lithoMesh } from '../src/core/litho';
 import { meshVolume, type Mesh } from '../src/core/mesh';
 
@@ -107,6 +107,11 @@ describe('lamp base and lid', () => {
   it('says why a base cannot be made', () => {
     expect(kitProblem(lamp({ lampDiameter: 60 }))).toMatch(/at least 79 mm/);
     expect(kitProblem(lamp({ lithoMax: 1.5 }))).toMatch(/max thickness/);
+    // the value the warning's button sets does clear it
+    for (const o of [{ lampDiameter: 60 }, { lithoMax: 1.5 }, { lampDiameter: 40, puckDiameter: 150, puckHeight: 30 }]) {
+      const i = kitIssue(lamp(o))!;
+      expect(kitIssue(lamp({ ...o, [i.key]: i.value }))).toBeNull();
+    }
   });
 
   it('cuts the grooves only for the snap-on parts, inside a solid band', () => {
