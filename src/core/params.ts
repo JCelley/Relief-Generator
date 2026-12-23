@@ -181,8 +181,11 @@ export interface ReliefParams {
   lampDivider: number;
   /** lamp shade: inward lip at the bottom to rest on a puck light (mm) */
   lampLip: number;
-  /** lamp shade hardware: open, lip for a puck light, or a ring fitter (spider washer / socket ring) */
-  lampFitter: 'none' | 'lip' | 'ring';
+  /** lamp shade hardware: open, snap-on base and lid, lip for a puck light, or a ring fitter (spider washer / socket ring) */
+  lampFitter: 'none' | 'snap' | 'lip' | 'ring';
+  /** snap-on base: measured diameter and height of the puck light (mm) */
+  puckDiameter: number;
+  puckHeight: number;
   /** ring fitter: centre hole (mm), e.g. 7/16" harp washer, 29 mm E14, 40 mm E27 */
   lampHole: number;
   /** ring fitter at the top (harp / pendant) or the bottom (sits on a table-lamp socket) */
@@ -296,6 +299,8 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lampDivider: 1.5,
   lampLip: 8,
   lampFitter: 'none',
+  puckDiameter: 59.52,
+  puckHeight: 8.11,
   lampHole: 40,
   lampFitterEnd: 'top',
 };

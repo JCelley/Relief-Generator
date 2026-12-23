@@ -1,9 +1,22 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { backlitBrightness } from '../core/litho';
+import type { PreviewPart } from '../workers/protocol';
 
 export type Finish = 'clay' | 'wood' | 'aluminum' | 'backlit';
+
+/** how a lamp with a snap-on base and lid is shown */
+export type KitView = 'assembled' | 'exploded' | 'shade';
+
+const PART_LOOK: Record<PreviewPart['name'], THREE.MeshStandardMaterialParameters> = {
+  // a little glow of their own keeps the undersides readable in the raking light
+  base: { color: 0x8a5a3a, roughness: 0.75, metalness: 0, emissive: 0x8a5a3a, emissiveIntensity: 0.22 },
+  lid: { color: 0x8a5a3a, roughness: 0.75, metalness: 0, emissive: 0x8a5a3a, emissiveIntensity: 0.22 },
+  puck: { color: 0xc9ccd1, roughness: 0.4, metalness: 0.6 },
+  lens: { color: 0xfff3d6, roughness: 0.6, metalness: 0, emissive: 0xffd9a0, emissiveIntensity: 0.9 },
+};
 
 const FINISHES: Record<Exclude<Finish, 'backlit'>, { color: number; roughness: number; metalness: number }> = {
   clay: { color: 0xd9d4cc, roughness: 0.95, metalness: 0 },
@@ -41,6 +54,13 @@ export class ReliefPreview {
   private lithoTop: THREE.Mesh | null = null;
   private lithoRest: THREE.Mesh | null = null;
   private lithoH: Float32Array | null = null;
+  /** snap-on base, lid and puck light of a lamp */
+  private parts: { name: PreviewPart['name']; mesh: THREE.Mesh }[] = [];
+  private partMats = Object.fromEntries(Object.entries(PART_LOOK).map(([k, v]) => [k, new THREE.MeshStandardMaterial(v)])) as Record<PreviewPart['name'], THREE.MeshStandardMaterial>;
+  private kitView: KitView = 'assembled';
+  /** lowest and highest point of the assembled lamp, measured from the shade's middle */
+  private kitBox: { lo: number; hi: number } | null = null;
+  private shadeSize = { w: 100, h: 100 };
   private finish: Finish = 'clay';
   /** toolpath overlay (roughing orange, finishing blue) */
   private pathLines: THREE.LineSegments[] = [];
@@ -228,13 +248,14 @@ export class ReliefPreview {
     if (this.skirt) this.skirt.visible = !on;
     if (this.lithoTop) this.lithoTop.visible = on;
     if (this.lithoRest) this.lithoRest.visible = on;
+    if (!on) this.setParts([], 0);
   }
 
   /**
    * Lithophane preview from its printable mesh (see core/mesh). Flat ones lie picture-up; upright
    * ones (curved, lamp shade) stand on Z = 0 and are turned so the picture faces the camera.
    */
-  setLithoMesh(pos: Float32Array, idx: Uint32Array, h: Float32Array, topTris: number, upright: boolean, axis = false) {
+  setLithoMesh(pos: Float32Array, idx: Uint32Array, h: Float32Array, topTris: number, upright: boolean, axis = false, parts: PreviewPart[] = []) {
     this.lampAxis = axis;
     const p = new Float32Array(pos.length);
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -253,7 +274,8 @@ export class ReliefPreview {
       p[k] -= cx; p[k + 1] -= cy; p[k + 2] -= cz;
     }
     const w = hi[0] - lo[0], hh = hi[1] - lo[1];
-    const sizeChanged = Math.abs(w - this.size.w) > 1e-3 || Math.abs(hh - this.size.h) > 1e-3;
+    const before = this.size;
+    this.shadeSize = { w, h: hh };
     this.size = { w, h: hh, d: upright ? hi[2] - lo[2] : 0 };
 
     const top = new THREE.BufferGeometry();
@@ -281,10 +303,67 @@ export class ReliefPreview {
     }
     this.lithoH = h;
     this.showLitho(true);
+    this.setParts(parts, cy);
+    const sizeChanged = Math.abs(before.w - this.size.w) > 1e-3 || Math.abs(before.h - this.size.h) > 1e-3;
     this.applyMaterials();
     this.placeLight();
     if (sizeChanged) this.resetView();
     this.requestRender();
+  }
+
+  /** replaces the parts shown with a lamp shade; `cy` = height of the shade's middle in part coordinates */
+  private setParts(parts: PreviewPart[], cy: number) {
+    for (const { mesh } of this.parts) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.kitBox = null;
+    this.parts = parts.map(({ name, pos, idx }) => {
+      const p = new Float32Array(pos.length);
+      for (let k = 0; k < pos.length; k += 3) {
+        p[k] = pos[k];
+        p[k + 1] = pos[k + 2] - cy;
+        p[k + 2] = -pos[k + 1];
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      const geom = toCreasedNormals(g, Math.PI / 7);
+      geom.computeBoundingBox();
+      const b = geom.boundingBox!;
+      this.kitBox ??= { lo: Infinity, hi: -Infinity };
+      this.kitBox.lo = Math.min(this.kitBox.lo, b.min.y);
+      this.kitBox.hi = Math.max(this.kitBox.hi, b.max.y);
+      this.shadeSize.w = Math.max(this.shadeSize.w, b.max.x - b.min.x);
+      const mesh = new THREE.Mesh(geom, this.partMats[name]);
+      mesh.rotation.y = this.lithoTop?.rotation.y ?? 0;
+      this.scene.add(mesh);
+      return { name, mesh };
+    });
+    this.arrangeParts();
+  }
+
+  /** places the shade and the parts for the chosen view, centred on the origin */
+  private arrangeParts() {
+    const on = this.kitBox && this.kitView !== 'shade' ? this.kitBox : null;
+    const gap = on && this.kitView === 'exploded' ? Math.max(30, this.shadeSize.w * 0.3) : 0;
+    // pulled apart, the puck floats halfway between the base and the shade
+    const lift = { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap };
+    const mid = on ? (on.lo + lift.base + on.hi + lift.lid) / 2 : 0;
+    for (const { name, mesh } of this.parts) {
+      mesh.visible = Boolean(on);
+      mesh.position.y = lift[name] - mid;
+    }
+    for (const m of [this.lithoTop, this.lithoRest]) if (m) m.position.y = -mid;
+    if (this.kitBox) this.size = { ...this.size, w: this.shadeSize.w, h: on ? on.hi + lift.lid - on.lo - lift.base : this.shadeSize.h };
+  }
+
+  setKitView(v: KitView) {
+    this.kitView = v;
+    if (!this.kitBox) return;
+    this.arrangeParts();
+    this.placeLight();
+    this.resetView();
   }
 
   /** slowly turns the view around the part (lamp shades) */
@@ -309,6 +388,7 @@ export class ReliefPreview {
   private setPartAngle(a: number) {
     if (this.lithoTop) this.lithoTop.rotation.y = a;
     if (this.lithoRest) this.lithoRest.rotation.y = a;
+    for (const { mesh } of this.parts) mesh.rotation.y = a;
   }
 
   /** advances a spinning lamp shade; true when it moved */
@@ -473,11 +553,15 @@ export class ReliefPreview {
   resetView() {
     // a standing part (curved, lamp) comes towards the camera by half its depth
     const d = (Math.max(this.size.w, this.size.h) / (2 * Math.tan((this.camera.fov * Math.PI) / 360))) * 1.25 + this.size.d / 2;
-    this.camera.position.set(0, -d * 0.12, d);
+    // a whole lamp is seen from a little above, with room for the info box; anything else from just below
+    const whole = this.kitBox !== null && this.kitView !== 'shade';
+    const drop = whole ? d * 0.07 : 0; // looks below the middle, so the lamp sits higher in the view
+    if (whole) this.camera.position.set(0, d * 0.42 - drop, d * 1.08);
+    else this.camera.position.set(0, -d * 0.12, d);
     this.camera.near = d / 100;
     this.camera.far = d * 10;
     this.camera.updateProjectionMatrix();
-    this.controls.target.set(0, 0, 0);
+    this.controls.target.set(0, -drop, 0);
     this.controls.update();
     this.requestRender();
   }

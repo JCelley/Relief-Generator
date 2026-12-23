@@ -120,8 +120,20 @@ Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder
 | Hardware | For | Notes |
 |---|---|---|
 | None | LED puck light, tea light, battery candle | Set it over the light. |
+| Snap-on base & lid | A finished table lamp on a 3DZWMAN LED Lamp Kit 001 puck light ([Amazon item B0FKN4GW44](https://www.amazon.com/dp/B0FKN4GW44)), or any puck light you measure | Two more parts, sized from the lamp diameter and wall thickness, with their own **Base STL** and **Lid STL** buttons. See below. |
 | Lip for a puck light | Puck lights | 2 mm inward ledge at the bottom; **Lip width** sets the opening (shown in the info box). |
 | Ring fitter | Lamps with a harp (spider washer, ~7/16" / 11 mm hole), E12/E14 sockets (~29 mm shade ring), E26/E27 sockets (~40 mm shade ring), pendant cord sets | A hub with a centre hole on three spokes in the solid band. **Fitter at** top (harp, pendant) or bottom (sits on a table-lamp socket). The fitter is always printed on the bed, so a top fitter prints the shade upside down (pictures turned to suit). Measure your harp stud or socket and add a little clearance. |
+
+#### Snap-on base and lid
+
+The base holds the puck light in a snap-in pocket with a cord channel at the back; the vented lid closes the top. Both click into a small groove inside each end of the shade, so the lamp holds together when you pick it up. The groove is added to the shade while this option is on, and the solid bands are at least 4 mm tall to carry it, so print all three parts from the same settings.
+
+- **Puck light Ø** and **Puck light height** start at 59.52 × 8.11 mm, measured on the 3DZWMAN light. For another puck light, type in its caliper measurements and the pocket, spring arms and base height follow. The cord channel takes cords up to about 3 mm.
+- The shade must be wide enough for the puck (79 mm inside for the 3DZWMAN) and Max thickness at least 2 mm; the panel says so if not.
+- Print the base and lid in PETG with 3 walls and 15 % infill, no supports. Both STLs already lie the right way up. Print the shade in white PLA as usual.
+- **Lamp** in the 3D view shows the whole lamp assembled, pulled apart, or the shade alone.
+
+The base was printed and tested on a 127 mm lamp. The lid's snaps were made stronger after that print, and other sizes are scaled from it, so check the fit before a long print.
 
 Use an LED bulb: PLA softens at about 60 °C. **Spin** in the 3D view turns the lamp about its axis at the set **rpm**. **Animate (strobe)** simulates a strobe light that flashes each time the next picture faces you, so the pictures play like a flip book (pictures per second = rpm × pictures ÷ 60; about 10–12 looks smooth). In real life that needs a strobe synced to the turntable (or a zoetrope with slits); under steady light the pictures just slide past. It is exported standing up, ready to print without supports.
 
@@ -170,6 +182,7 @@ The core pipeline (`src/core/`) is pure TypeScript with no DOM, so it runs uncha
 | `src/core/bspline.ts` | Separable least-squares bicubic B-spline fit, tolerance-driven control net |
 | `src/core/step.ts` | STEP AP214 writer (surface body or closed solid) |
 | `src/core/mesh.ts` | Closed meshes: heightfield, outline-cut shapes, lamp shade, stand; binary STL |
+| `src/core/lampKit.ts` | Snap-on lamp base and lid sized from the shade and puck light (solid modelling with `manifold-3d`) |
 | `src/core/litho.ts` | Lithophane thickness mapping, outlines (rounded, oval, heart, hanging hole) |
 | `src/core/cutter.ts` | Tool simulation (ball, tapered ball, V-bit, flat) |
 | `src/core/cam.ts` | Roughing / finishing toolpaths, G-code writer, speeds and feeds |

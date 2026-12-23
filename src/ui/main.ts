@@ -9,8 +9,9 @@ import type { ComputeRequest, ComputeResponse, ExportKind, GcodeOp, ModelRequest
 import { FIELDS, Field, CAM_GROUPS, CamGroup } from './schema';
 import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
-import { ReliefPreview, Finish } from './preview3d';
+import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
+import { PUCK_LIGHT, kitDims, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog } from './images';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
@@ -405,6 +406,18 @@ function buildFields() {
       t.id = 'cutoutNote';
       host.appendChild(t);
     }
+    if (f.key === 'puckHeight') {
+      const t = document.createElement('div');
+      t.className = 'light-note';
+      t.id = 'puckNote';
+      const a = document.createElement('a');
+      a.href = PUCK_LIGHT.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = PUCK_LIGHT.name;
+      t.append('Light to order: ', a, ` (Amazon item ${PUCK_LIGHT.asin}). `, Object.assign(document.createElement('span'), { id: 'puckFit' }));
+      host.appendChild(t);
+    }
     if (f.key === 'camMaterial') host.appendChild($('camRecRow'));
     const handler = () => {
       const p = params as unknown as Record<string, unknown>;
@@ -491,6 +504,13 @@ function syncOutputs(force = false) {
     vis('lithoRadius', sh === 'curved');
     vis('lithoCorner', sh === 'rounded');
     for (const k of ['lampDiameter', 'lampHeight', 'lampDivider', 'lampFitter'] as const) vis(k, lamp);
+    const snap = wantsKit(params);
+    vis('puckDiameter', snap);
+    vis('puckHeight', snap);
+    const stock = Math.abs(params.puckDiameter - PUCK_LIGHT.diameter) < 0.005 && Math.abs(params.puckHeight - PUCK_LIGHT.height) < 0.005;
+    $('puckFit').textContent = stock
+      ? 'The base is fitted to it. For another puck light, type in its measured size above.'
+      : `The base is fitted to your size; this light is ${fmtLen(PUCK_LIGHT.diameter)} × ${fmtLen(PUCK_LIGHT.height)}.`;
     vis('lampLip', lamp && params.lampFitter === 'lip');
     vis('lampHole', lamp && params.lampFitter === 'ring');
     vis('lampFitterEnd', lamp && params.lampFitter === 'ring');
@@ -501,6 +521,7 @@ function syncOutputs(force = false) {
   for (const id of ['width', 'heightOut']) ($(id).parentElement as HTMLElement).hidden = lamp;
   $('viewCtl').hidden = litho;
   $('strobeCtl').hidden = !lamp;
+  $('puckNote').hidden = $('kitCtl').hidden = !wantsKit(params);
   $('presetRow').hidden = litho;
   $('lithoTips').hidden = !litho;
   updateLithoWarn();
@@ -607,10 +628,17 @@ function lampInfo(s: ReliefStats): string {
   return `
 lamp inside Ø ${fmtLen(D)}, outside Ø ${fmtLen(D + 2 * s.zMax)}, ${fmtLen(s.heightMm)} tall
 ${n} picture${n === 1 ? '' : 's'}, each ${fmtLen((Math.PI * D) / Math.max(1, n))} wide` +
+    kitInfo() +
     (params.lampFitter === 'lip' ? `\nbottom opening Ø ${fmtLen(Math.max(0, D - 2 * params.lampLip))}` : '') +
     (params.lampFitter === 'ring'
       ? `\nfitter hole Ø ${fmtLen(params.lampHole)} at the ${params.lampFitterEnd}` + (params.lampFitterEnd === 'top' ? ' (prints upside down)' : '')
       : '');
+}
+
+function kitInfo(): string {
+  if (!wantsKit(params) || kitProblem(params)) return '';
+  const d = kitDims(params);
+  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall`;
 }
 
 function toolInfo(s: ReliefStats): string {
@@ -631,6 +659,8 @@ function updateLithoWarn() {
     if (params.lithoMax - params.lithoMin < 1.5)
       msgs.push(`Only ${fmtLen(Math.max(0, params.lithoMax - params.lithoMin))} between min and max thickness: the picture will look flat. About ${fmtLen(2)} or more works best.`);
   }
+  const kit = wantsKit(params) ? kitProblem(params, fmtLen) : null;
+  if (kit) msgs.push(kit);
   box.textContent = msgs.join('\n');
   box.style.whiteSpace = 'pre-line';
   box.hidden = msgs.length === 0;
@@ -660,7 +690,7 @@ footprint ${fmtLen(chord)} × ${fmtLen(depth)}, ${fmtLen(s.heightMm)} tall`;
 let debounce = 0;
 /** shows the Reset button when a slider no longer matches the selected preset */
 /** lithophane sliders the Reset button restores (the Shape choice is kept) */
-const LITHO_SLIDERS = ['lithoMax', 'lithoMin', 'lithoGamma', 'lithoBrightness', 'lithoContrast', 'lithoRadius', 'lithoCorner', 'lithoBorder', 'lampDivider', 'lithoGrid'] as const;
+const LITHO_SLIDERS = ['lithoMax', 'lithoMin', 'lithoGamma', 'lithoBrightness', 'lithoContrast', 'lithoRadius', 'lithoCorner', 'lithoBorder', 'lampDivider', 'lithoGrid', 'puckDiameter', 'puckHeight'] as const;
 
 /** values Reset goes back to: the selected preset (relief) or the lithophane defaults */
 function resetTarget(): Partial<ReliefParams> {
@@ -826,6 +856,8 @@ function setExportsEnabled(on: boolean) {
     expPng: !litho,
     expStand: flat,
     expWedge: litho,
+    expBase: wantsKit(params),
+    expLid: wantsKit(params),
     expRough: !litho && params.roughOn,
     expFinish: !litho,
     expDetail: !litho && params.detailOn,
@@ -836,7 +868,8 @@ function setExportsEnabled(on: boolean) {
   for (const [id, vis] of Object.entries(show)) {
     const b = $(id) as HTMLButtonElement;
     b.hidden = !vis;
-    b.disabled = !on;
+    // the base and lid depend on the sizes only, not on the pictures
+    b.disabled = id === 'expBase' || id === 'expLid' ? exporting || kitProblem(params) !== null : !on;
   }
 }
 
@@ -980,6 +1013,8 @@ modelWorker.onmessage = onModelMessage;
 // ---- compute results -----------------------------------------------------------------------------
 let exportId = 0;
 let exportKind = '';
+/** a file is being made (the buttons wait for it) */
+let exporting = false;
 computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
   const m = ev.data;
   if (m.type === 'prepared') {
@@ -994,7 +1029,7 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
     lastStats = m.stats;
     let shown = m.z;
     if (m.mesh) {
-      preview.setLithoMesh(m.mesh.pos, m.mesh.idx, m.mesh.h, m.mesh.topTris, m.mesh.upright, m.mesh.axis);
+      preview.setLithoMesh(m.mesh.pos, m.mesh.idx, m.mesh.h, m.mesh.topTris, m.mesh.upright, m.mesh.axis, m.mesh.parts);
       applySpin();
     }
     else {
@@ -1041,7 +1076,8 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
   if (m.type === 'error') {
     if (m.id === exportId) {
       exportInfo(`Export failed: ${m.message}`, true);
-      setExportsEnabled(true);
+      exporting = false;
+      setExportsEnabled(Boolean(lastStats) && haveInputsFor());
     } else {
       busy = false;
       status(`Error: ${m.message}`, true);
@@ -1049,6 +1085,7 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
     return;
   }
   if (m.type === 'exported' && m.id === exportId) {
+    exporting = false;
     if (m.kind === 'setup') {
       const html = new TextDecoder().decode(m.bytes);
       if (setupWin && !setupWin.closed) {
@@ -1076,18 +1113,20 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
       gcode: [`_${exportOp}`, 'nc', 'text/plain'],
       stand: ['_stand', 'stl', 'model/stl'],
       wedge: ['litho_test_strip', 'stl', 'model/stl'],
+      lampBase: ['lamp_base', 'stl', 'model/stl'],
+      lampLid: ['lamp_lid', 'stl', 'model/stl'],
     };
     const [suffix, ext, mime] = FILES[m.kind];
     const blob = new Blob([m.bytes as BlobPart], { type: mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = m.kind === 'wedge' ? `${suffix}.${ext}` : `${isLamp() && m.kind !== 'stand' ? 'lamp_shade' : photoName}${suffix}.${ext}`;
+    a.download = ['wedge', 'lampBase', 'lampLid'].includes(m.kind) ? `${suffix}.${ext}` : `${isLamp() && m.kind !== 'stand' ? 'lamp_shade' : photoName}${suffix}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     exportInfo(`${exportKind}: ${(m.bytes.length / 1e6).toFixed(1)} MB — ${m.info}`);
-    setExportsEnabled(true);
+    setExportsEnabled(Boolean(lastStats) && haveInputsFor());
   }
 };
 
@@ -1362,8 +1401,9 @@ textPanel.render();
 let exportOp: GcodeOp = 'finishing';
 let setupWin: Window | null = null;
 function doExport(kind: ExportKind, label: string, op?: GcodeOp) {
-  if (!haveInputsFor()) return;
+  if (!haveInputsFor() && kind !== 'lampBase' && kind !== 'lampLid') return;
   exportKind = label;
+  exporting = true;
   if (op) exportOp = op;
   setExportsEnabled(false);
   exportInfo(kind === 'surface' || kind === 'solid' ? 'Fitting B-spline surface…' : `Building ${label}…`);
@@ -1381,6 +1421,8 @@ if (params.mode === 'lithophane') {
   ($('finish') as HTMLSelectElement).value = 'backlit';
   preview.setFinish('backlit');
 }
+
+setExportsEnabled(false);
 
 $('preset').addEventListener('change', applyPreset);
 $('presetReset').addEventListener('click', applyPreset);
@@ -1472,6 +1514,9 @@ $('exp3mf').addEventListener('click', () => doExport('3mf', '3MF'));
 $('expPng').addEventListener('click', () => doExport('png', 'Height map'));
 $('expStand').addEventListener('click', () => doExport('stand', 'Stand STL'));
 $('expWedge').addEventListener('click', () => doExport('wedge', 'Test strip STL'));
+$('expBase').addEventListener('click', () => doExport('lampBase', 'Base STL'));
+$('expLid').addEventListener('click', () => doExport('lampLid', 'Lid STL'));
+$('kitView').addEventListener('change', () => preview.setKitView(($('kitView') as HTMLSelectElement).value as KitView));
 $('expRough').addEventListener('click', () => doExport('gcode', 'Roughing G-code', 'roughing'));
 $('expFinish').addEventListener('click', () => doExport('gcode', 'Finishing G-code', 'finishing'));
 $('expDetail').addEventListener('click', () => doExport('gcode', 'Detail G-code', 'detail'));

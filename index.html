@@ -112,6 +112,7 @@
               <li><b>Test first:</b> print the <b>Test strip</b> (10 grey steps, white to black, with your thickness settings) and hold it to your light. You should see 10 distinct steps. If the darkest few look the same, lower Max thickness; if the lightest few look the same or show pinholes, raise Min thickness.</li>
               <li><b>Too dark?</b> Lower max thickness or raise Brightness. <b>Washed-out highlights?</b> Raise min thickness.</li>
               <li><b>Lamp shade:</b> print standing on its bottom edge, no supports, 100 % infill. Set the lamp diameter so it slips over your LED puck light (or use the bottom lip to rest on it). With a lamp fitter, use an LED bulb only: PLA softens at about 60 °C.</li>
+              <li><b>Snap-on base &amp; lid:</b> PETG, 3 walls, 15 % infill, no supports; both STLs already lie the right way up. PETG bends where PLA snaps, and stays firm next to a warm light. The shade has a small groove inside each end for them, so print the shade with this option on.</li>
               <li><b>Shapes with a hanging hole:</b> print flat on the bed (picture side up) or upright with a brim.</li>
             </ul>
           </details>
@@ -185,6 +186,8 @@
             <button id="exp3mf" disabled title="Same mesh as the STL in a smaller 3MF package that slicers open directly">3MF</button>
             <button id="expPng" disabled title="16-bit greyscale height map (black = lowest, white = highest) for Vectric Aspire, Carveco or laser software">Height map</button>
             <button id="expStand" disabled title="Separate stand with a tilted slot that the flat lithophane slides into">Stand STL</button>
+            <button id="expBase" disabled title="Lamp base: holds the puck light and clicks into the bottom of the shade. Sized to the lamp diameter and the puck light.">Base STL</button>
+            <button id="expLid" disabled title="Vented lamp lid that clicks into the top of the shade. Lies upside down, ready to print. Sized to the lamp diameter.">Lid STL</button>
             <button id="expWedge" disabled title="Small strip of 10 grey steps (white to black) made with your thickness settings: print it to test your filament and light before printing the real thing">Test strip</button>
           </div>
           <div id="exportInfo" class="status"></div>
@@ -229,6 +232,13 @@
               <label id="pathCtl" title="Draws the toolpaths over the part (roughing orange, finishing blue, detail pink, cutout green), the stock outline and the X0 Y0 Z0 origin (X red, Y green, Z blue)"><input type="checkbox" id="showPaths" /> Toolpaths</label>
               <button id="spin" class="small" title="Turn the part (a lamp shade turns about its own axis)">Spin</button>
               <label title="Turns per minute">rpm <input type="number" id="rpm" value="10" min="1" max="300" step="1" class="rpm" /></label>
+              <label id="kitCtl" title="Show the whole lamp put together, pulled apart, or the shade on its own (preview only)">Lamp
+                <select id="kitView">
+                  <option value="assembled">Assembled</option>
+                  <option value="exploded">Pulled apart</option>
+                  <option value="shade">Shade only</option>
+                </select>
+              </label>
               <label id="strobeCtl" title="Simulates a strobe light that flashes each time the next picture faces you, so the pictures play like a flip book. A real lamp needs a strobe (or a zoetrope with slits) synced to its speed to look like this; under steady light the pictures just slide past.">
                 <input type="checkbox" id="strobe" /> Animate (strobe) <span id="fps"></span>
               </label>

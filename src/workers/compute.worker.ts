@@ -5,10 +5,13 @@ import { fitSurface } from '../core/bspline';
 import { writeStep } from '../core/step';
 import { heightfieldMesh, meshToStl, standMesh, decimateGrid, placeOnBed, upsideDown, Mesh } from '../core/mesh';
 import { lithophaneGrid, lithoMesh, lithoRange } from '../core/litho';
+import { buildKit, kitDims, kitPlacement, kitProblem, moved, wantsKit } from '../core/lampKit';
+import loadManifold, { type ManifoldToplevel } from 'manifold-3d';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { simulateCut, CutResult } from '../core/cutter';
 import { meshTo3mf, heightmapPng } from '../core/files';
 import { geometryKey, CAM_KEYS, type ReliefParams } from '../core/params';
-import type { ComputeRequest, ComputeResponse, PreviewPaths } from './protocol';
+import type { ComputeRequest, ComputeResponse, PreviewPart, PreviewPaths } from './protocol';
 import { finishingPaths, finishingRuns, floorSkip, topSkip, roughRest, toolRadiusAt, roughingPaths, detailRegion, detailPaths, cutoutPath, writeGcode, previewSegments, chipRatio, type Toolpath, type GcodeOpts } from '../core/cam';
 import type { Cutter } from '../core/cutter';
 import { setupSheet } from '../core/setup';
@@ -53,6 +56,29 @@ function getPrepared(p: ReliefParams): Prepared {
 }
 
 const isLamp = (p: ReliefParams) => p.mode === 'lithophane' && p.lithoShape === 'lamp';
+
+/** solid modelling library for the lamp base and lid, loaded the first time they are needed */
+let manifold: Promise<ManifoldToplevel> | null = null;
+let kitCache: { key: string; kit: ReturnType<typeof buildKit> } | null = null;
+async function lampKitFor(p: ReliefParams) {
+  const problem = kitProblem(p);
+  if (problem) throw new Error(problem);
+  manifold ??= loadManifold({ locateFile: () => manifoldWasm }).then((m) => {
+    m.setup();
+    return m;
+  });
+  let wasm: ManifoldToplevel;
+  try {
+    wasm = await manifold;
+  } catch (e) {
+    manifold = null; // offline or blocked: try again next time
+    throw e;
+  }
+  const dims = kitDims(p);
+  const key = JSON.stringify(dims);
+  if (kitCache?.key !== key) kitCache = { key, kit: buildKit(wasm, dims) };
+  return { dims, kit: kitCache.kit };
+}
 
 function machFor(p: ReliefParams): { mach: MachGrid; ms: number; iterations?: number } {
   const src = isLamp(p) ? lamp?.ver : photo?.ver;
@@ -265,7 +291,20 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         // show a lamp the way up it is used (a top fitter is printed upside down)
         const flipped = isLamp(p) && p.lampFitter === 'ring' && p.lampFitterEnd === 'top';
         const shown = flipped ? upsideDown(r.mesh, small.heightMm) : r.mesh;
-        mesh = { ...shown, upright: r.upright, axis: isLamp(p) };
+        let parts: PreviewPart[] | undefined;
+        if (wantsKit(p) && !kitProblem(p)) {
+          try {
+            const { dims, kit } = await lampKitFor(p);
+            const at = kitPlacement(dims);
+            const part = (name: PreviewPart['name'], dz: number): PreviewPart => ({ name, pos: moved(kit[name], dz).pos, idx: kit[name].idx.slice() });
+            parts = [part('base', at.base), part('lid', at.lid), part('puck', at.puck), part('lens', at.puck)];
+            for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
+          } catch (e) {
+            // still show the shade; the Base and Lid buttons report the problem
+            console.warn('lamp base and lid preview failed', e);
+          }
+        }
+        mesh = { ...shown, upright: r.upright, axis: isLamp(p), parts };
         transfer.push(mesh.pos.buffer, mesh.idx.buffer, mesh.h.buffer);
       }
       let paths: PreviewPaths | undefined;
@@ -303,6 +342,17 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         const w = p.lithoShape === 'flat' || p.lithoShape === 'rounded' ? p.widthMm : p.widthMm * 0.6;
         const m = standMesh(Math.max(30, w + (p.lithoShape === 'flat' || p.lithoShape === 'rounded' ? 10 : 0)), tMax + 0.4);
         done(meshToStl(m), `stand for a ${tMax.toFixed(1)} mm plate (slot ${(tMax + 0.4).toFixed(1)} mm, tilted 10°)`);
+        return;
+      }
+      if (req.kind === 'lampBase' || req.kind === 'lampLid') {
+        const { dims, kit } = await lampKitFor(p);
+        const isLid = req.kind === 'lampLid';
+        // each lies the way it prints: the lid upside down, on its flat plate
+        const m = isLid ? upsideDown(kit.lid, 0) : kit.base;
+        done(
+          meshToStl(placeOnBed(m)),
+          `${(2 * dims.r).toFixed(1)} mm across, prints without supports` + (isLid ? '' : `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`),
+        );
         return;
       }
       const { mach } = machFor(p);

@@ -189,9 +189,10 @@ export function maskedMesh(g: MachGrid, f: (x: number, y: number) => number, map
  * Closed lamp shade: the heightfield wrapped all the way around a vertical cylinder whose inside
  * radius is widthMm / 2π (x wraps around, the last grid column coincides with the first). The
  * picture is on the outside, upright (y → Z), base on the bed at Z = 0. Optional inward lip at
- * the bottom (width `lip`, thickness `lipT`) to sit on a puck light.
+ * the bottom (width `lip`, thickness `lipT`) to sit on a puck light. `groove` is cut into the
+ * inside wall at both ends, as [depth, distance from the end] points starting nearest the end.
  */
-export function lampMesh(g: MachGrid, lip = 0, lipT = 2): Mesh {
+export function lampMesh(g: MachGrid, lip = 0, lipT = 2, groove: readonly (readonly [number, number])[] = []): Mesh {
   const { nx, ny, z } = g;
   const R = g.widthMm / (2 * Math.PI);
   const Y = gridY(g);
@@ -212,7 +213,12 @@ export function lampMesh(g: MachGrid, lip = 0, lipT = 2): Mesh {
   const lipOn = lip > 0 && lipT < H;
   const prof: [number, number][] = lipOn
     ? [[R, H], [R, lipT], [R - lip, lipT], [R - lip, 0]]
-    : [[R, H], [R, 0]];
+    : [
+        [R, H],
+        ...groove.map(([d, e]): [number, number] => [R + d, H - e]),
+        ...[...groove].reverse().map(([d, e]): [number, number] => [R + d, e]),
+        [R, 0],
+      ];
   const np = prof.length;
   const base = m.h.length;
   for (let i = 0; i < cols; i++) for (const [r, y] of prof) m.vert(at(i, r, y));

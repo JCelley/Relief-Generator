@@ -72,12 +72,15 @@ export const FIELDS: Field[] = [
     kind: 'select',
     options: [
       ['none', 'None (open both ends)'],
+      ['snap', 'Snap-on base & lid (puck light)'],
       ['lip', 'Lip for a puck light'],
       ['ring', 'Ring fitter (harp / socket)'],
     ],
     litho: true,
-    help: 'None: set it over a puck light or LED candle. Lip: a ledge at the bottom that rests on a puck light. Ring fitter: a hub with a centre hole on three spokes, for a lamp harp (spider washer) or an E12/E14 / E26/E27 socket ring.',
+    help: 'None: set it over a puck light or LED candle. Snap-on base & lid: two more parts to print, sized to this shade, that click onto its ends; the base holds an LED puck light. Lip: a ledge at the bottom that rests on a puck light. Ring fitter: a hub with a centre hole on three spokes, for a lamp harp (spider washer) or an E12/E14 / E26/E27 socket ring.',
   },
+  { key: 'puckDiameter', label: 'Puck light Ø', kind: 'range', min: 30, max: 150, step: 0.01, unit: 'mm', length: true, litho: true, help: 'Diameter of the puck light\'s body, measured with calipers. The pocket and the spring arms in the base are fitted to it. Leave as is for the light named below.' },
+  { key: 'puckHeight', label: 'Puck light height', kind: 'range', min: 4, max: 30, step: 0.01, unit: 'mm', length: true, litho: true, help: 'Thickness of the puck light\'s body, measured with calipers. It sets how high the hooks sit that click over its rim. Leave as is for the light named below.' },
   { key: 'lampLip', label: 'Lip width', kind: 'range', min: 2, max: 30, step: 0.5, unit: 'mm', length: true, litho: true, help: 'How far the 2 mm thick ledge reaches in. The opening left is shown in the info box; make it a little smaller than your puck light.' },
   {
     key: 'lampHole',

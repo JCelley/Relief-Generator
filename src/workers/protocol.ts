@@ -24,7 +24,7 @@ export type ModelResponse =
 
 // ---- compute worker ----------------------------------------------------------------------------
 /** what the Export buttons produce */
-export type ExportKind = StepKind | 'stl' | '3mf' | 'png' | 'stand' | 'wedge' | 'gcode' | 'setup';
+export type ExportKind = StepKind | 'stl' | '3mf' | 'png' | 'stand' | 'wedge' | 'lampBase' | 'lampLid' | 'gcode' | 'setup';
 /** which G-code: one operation, or all of them in one file with tool changes */
 export type GcodeOp = 'roughing' | 'finishing' | 'detail' | 'cutout' | 'all';
 
@@ -49,6 +49,13 @@ export interface PreviewPaths {
   zeroZ: number;
 }
 
+/** a part shown with a lamp shade (snap-on base and lid, puck light), in the shade's coordinates */
+export interface PreviewPart {
+  name: 'base' | 'lid' | 'puck' | 'lens';
+  pos: Float32Array;
+  idx: Uint32Array;
+}
+
 /** lithophane mesh for the preview (decimated) */
 export interface PreviewMesh {
   pos: Float32Array;
@@ -58,6 +65,7 @@ export interface PreviewMesh {
   upright: boolean;
   /** lamp shade: centred on its axis, so it can be spun about it */
   axis: boolean;
+  parts?: PreviewPart[];
 }
 
 export interface ReliefStats {
