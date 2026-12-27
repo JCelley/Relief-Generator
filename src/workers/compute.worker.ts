@@ -299,7 +299,10 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
             const at = kitPlacement(dims);
             const part = (name: PreviewPart['name'], m: Mesh, dz: number, still = false): PreviewPart => ({ name, pos: moved(m, dz).pos, idx: m.idx.slice(), still });
             parts = [part('base', kit.base, at.base), part('lid', kit.lid, at.lid), part('puck', kit.puck, at.puck, dims.spin), part('lens', kit.lens, at.puck, dims.spin)];
-            if (kit.spin) for (const n of ['foot', 'bearing', 'spacer', 'tray'] as const) parts.push(part(n, kit.spin[n], at[n], true));
+            if (kit.spin) for (const n of ['foot', 'bearing', 'spacer', 'tray'] as const) {
+              const m = kit.spin[n];
+              if (m) parts.push(part(n, m, at[n], true));
+            }
             for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
           } catch (e) {
             // still show the shade; the Base and Lid buttons report the problem
@@ -359,7 +362,8 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
           hi = Math.max(hi, m.pos[i]);
         }
         const puck = `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`;
-        const note = { lampBase: dims.spin ? ', for a 6810ZZ bearing (50 × 65 × 7 mm)' : puck, lampLid: '', lampFoot: '', lampTray: puck, lampFit: ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
+        const bearings = dims.bearing === '608' ? ', for three 608 skate bearings' : ', for a 6810ZZ bearing (50 × 65 × 7 mm)';
+        const note = { lampBase: dims.spin ? bearings : puck, lampLid: '', lampFoot: bearings, lampTray: puck, lampFit: dims.bearing === '608' ? ': test ring and hub for three 608 bearings' : ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
         done(meshToStl(placeOnBed(m)), `${(hi - lo).toFixed(1)} mm across, prints without supports${note}`);
         return;
       }

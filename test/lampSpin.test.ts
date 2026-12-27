@@ -19,35 +19,49 @@ describe('spinning lamp base', () => {
   const cases: [string, Partial<ReliefParams>][] = [
     ['127 mm lamp', {}],
     ['app default', { lampDiameter: 100 }],
-    ['smallest for the puck', { lampDiameter: minKitDiameter(PUCK_LIGHT.diameter, PUCK_LIGHT.height, true) }],
+    ['smallest for the puck', { lampDiameter: minKitDiameter(PUCK_LIGHT.diameter, PUCK_LIGHT.height, '6810') }],
     ['largest', { lampDiameter: 250, lampHeight: 250, lithoMax: 6 }],
     ['smallest puck', { puckDiameter: 52, puckHeight: 4 }],
+    ['skate: 127 mm lamp', { lampBearing: '608' }],
+    ['skate: smallest for the puck', { lampBearing: '608', lampDiameter: minKitDiameter(PUCK_LIGHT.diameter, PUCK_LIGHT.height, '608') }],
+    ['skate: smallest puck and shade', { lampBearing: '608', puckDiameter: 52, puckHeight: 4, lampDiameter: minKitDiameter(52, 4, '608') }],
+    ['skate: largest', { lampBearing: '608', lampDiameter: 250, lampHeight: 250, lithoMax: 6 }],
     ['tall wide puck', { puckDiameter: 90, puckHeight: 30, lampDiameter: 160 }],
   ];
   it.each(cases)('%s: turns freely and holds together', (_, o) => {
     const p = lamp(o);
     expect(kitProblem(p)).toBeNull();
     const d = kitDims(p), at = kitPlacement(d), kit = buildKit(wasm, d), sp = kit.spin!;
-    for (const m of [kit.base, sp.foot, sp.spacer, sp.tray, sp.bearing]) {
+    const skate = d.bearing === '608', none = wasm.Manifold.union([]);
+    for (const m of [kit.base, sp.foot, sp.tray, ...(sp.spacer ? [sp.spacer, sp.bearing] : [])]) {
       expect(solid(m).status()).toBe('NoError');
       expect(solid(m).decompose().length).toBe(1);
       expect(solid(m).boundingBox().min[2]).toBeCloseTo(0, 3);
     }
-    expect(solid(sp.fit).decompose().length).toBe(3);
+    expect(Boolean(sp.spacer)).toBe(!skate);
+    expect(solid(sp.fit).decompose().length).toBe(skate ? 2 : 3);
+    expect(solid(sp.bearing).decompose().length).toBe(skate ? 3 : 1);
 
     const turn = solid(moved(kit.base, at.base));
-    const [foot, spacer, tray, bearing, puck] = [
-      moved(sp.foot, at.foot), moved(sp.spacer, at.spacer), moved(sp.tray, at.tray), moved(sp.bearing, at.bearing), moved(kit.puck, at.puck),
+    const spacer = sp.spacer ? solid(moved(sp.spacer, at.spacer)) : none;
+    const [foot, tray, bearing, puck] = [
+      moved(sp.foot, at.foot), moved(sp.tray, at.tray), moved(sp.bearing, at.bearing), moved(kit.puck, at.puck),
     ].map(solid);
     // whatever way it is turned, the turntable stays clear of all that stands still
     const still = wasm.Manifold.union([foot, spacer, tray, puck]);
     for (const deg of [0, 13, 31, 45, 77]) expect(turn.rotate(0, 0, deg).minGap(still, 3)).toBeGreaterThan(0.6);
     // it rests on the bearing's outer ring only, the clamped parts on the inner one only
     expect(hit(turn, bearing)).toBeLessThan(1);
-    const outer = wasm.Manifold.cylinder(300, 30.9, 30.9, 64, true), inner = wasm.Manifold.cylinder(300, 27.5, 27.5, 64, true);
-    expect(hit(turn.translate(0, 0, -0.3), bearing)).toBeGreaterThan(5);
+    const rods = (r: number) => {
+      const c = wasm.Manifold.cylinder(300, r, r, 64, true);
+      return skate ? wasm.Manifold.union([90, 210, 330].map((g) => c.translate(27, 0, 0).rotate(0, 0, g))) : c;
+    };
+    const outer = rods(skate ? 9.5 : 30.9), inner = rods(skate ? 6 : 27.5);
+    const grip = skate ? 0.02 : 5; // rollers touch the turntable at three small spots
+    expect(hit(turn.translate(0, 0, -0.3), bearing)).toBeGreaterThan(grip);
+    if (skate) for (const b of bearing.decompose()) expect(hit(turn.translate(0, 0, -0.3), b)).toBeGreaterThan(grip);
     expect(hit(turn.translate(0, 0, -0.3), bearing.intersect(outer))).toBeLessThan(0.01);
-    for (const [part, dz] of [[foot, 0.2], [spacer, -0.2]] as const) {
+    for (const [part, dz] of skate ? ([[foot, 0.2]] as const) : ([[foot, 0.2], [spacer, -0.2]] as const)) {
       expect(hit(part, bearing)).toBeLessThan(0.01);
       expect(hit(part.translate(0, 0, dz), bearing)).toBeGreaterThan(5);
       expect(hit(part.translate(0, 0, dz), bearing.subtract(inner))).toBeLessThan(0.01);
@@ -59,7 +73,13 @@ describe('spinning lamp base', () => {
     expect(hit(tray, puck)).toBeGreaterThan(5);
     expect(hit(tray, puck)).toBeLessThan(200);
     // a screw of 3 mm passes tray and spacer and bites the foot
-    const a = Math.PI / 4;
+    if (skate) {
+      // the rollers can't climb off their posts, and turn clear of the hub
+      expect(hit(tray, bearing)).toBe(0);
+      expect(tray.minGap(bearing, 10)).toBeLessThan(6);
+      expect(foot.subtract(inner).minGap(bearing.subtract(rods(9)), 3)).toBeGreaterThan(0.5);
+    }
+    const a = skate ? Math.PI / 6 : Math.PI / 4;
     const screw = wasm.Manifold.cylinder(200, 1.5, 1.5, 32, true).translate(20.5 * Math.cos(a), 20.5 * Math.sin(a), 0);
     expect(hit(screw, tray) + hit(screw, spacer)).toBe(0);
     expect(hit(screw, foot)).toBeGreaterThan(8);

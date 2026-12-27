@@ -12,7 +12,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { BEARING, PUCK_LIGHT, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARINGS, PUCK_LIGHT, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog } from './images';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
@@ -513,6 +513,7 @@ function syncOutputs(force = false) {
     vis('lithoCorner', sh === 'rounded');
     for (const k of ['lampDiameter', 'lampHeight', 'lampDivider', 'lampFitter'] as const) vis(k, lamp);
     const snap = wantsKit(params);
+    vis('lampBearing', isSpinKit(params));
     vis('puckDiameter', snap);
     vis('puckHeight', snap);
     const stock = Math.abs(params.puckDiameter - PUCK_LIGHT.diameter) < 0.005 && Math.abs(params.puckHeight - PUCK_LIGHT.height) < 0.005;
@@ -533,6 +534,7 @@ function syncOutputs(force = false) {
   $('expBase').title = isSpinKit(params)
     ? 'The part that turns: sits on the ball bearing and clicks into the bottom of the shade.'
     : 'Lamp base: holds the puck light and clicks into the bottom of the shade. Sized to the lamp diameter and the puck light.';
+  $('expFit').textContent = params.lampBearing === '608' ? 'Bearing test STL' : 'Bearing test + spacer STL';
   $('puckNote').hidden = $('kitCtl').hidden = !wantsKit(params);
   $('presetRow').hidden = litho;
   $('lithoTips').hidden = !litho;
@@ -651,8 +653,11 @@ ${n} picture${n === 1 ? '' : 's'}, each ${fmtLen((Math.PI * D) / Math.max(1, n))
 function kitInfo(): string {
   if (!wantsKit(params) || kitProblem(params)) return '';
   const d = kitDims(params);
-  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall` + (d.spin ? `\nto buy: ${BEARING.name} bearing (${BEARING.bore} × ${BEARING.od} × ${BEARING.width} mm), ${SPIN_SCREWS}` : '');
+  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall` + (d.spin ? toBuy(BEARINGS[d.bearing]) : '');
 }
+
+const toBuy = (b: (typeof BEARINGS)[keyof typeof BEARINGS]) =>
+  `\nto buy: ${b.count} × ${b.name} bearing (${b.bore} × ${b.od} × ${b.width} mm), ${b.screws} × ${SPIN_SCREWS}`;
 
 function toolInfo(s: ReliefStats): string {
   if (params.mode !== 'relief' || s.missedFrac === undefined) return '';
@@ -1163,7 +1168,7 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
       lampLid: ['lamp_lid', 'stl', 'model/stl'],
       lampFoot: ['lamp_foot', 'stl', 'model/stl'],
       lampTray: ['lamp_puck_tray', 'stl', 'model/stl'],
-      lampFit: ['lamp_bearing_test_and_spacer', 'stl', 'model/stl'],
+      lampFit: [params.lampBearing === '608' ? 'lamp_bearing_test' : 'lamp_bearing_test_and_spacer', 'stl', 'model/stl'],
     };
     const [suffix, ext, mime] = FILES[m.kind];
     const blob = new Blob([m.bytes as BlobPart], { type: mime });

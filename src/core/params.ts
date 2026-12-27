@@ -183,6 +183,8 @@ export interface ReliefParams {
   lampLip: number;
   /** lamp shade hardware: open, snap-on base and lid (`spin`: on a ball bearing), lip for a puck light, or a ring fitter (spider washer / socket ring) */
   lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring';
+  /** spinning base: one 6810 ring, or three 608 skate bearings as rollers */
+  lampBearing: '6810' | '608';
   /** snap-on base: measured diameter and height of the puck light (mm) */
   puckDiameter: number;
   puckHeight: number;
@@ -299,6 +301,7 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lampDivider: 1.5,
   lampLip: 8,
   lampFitter: 'none',
+  lampBearing: '6810',
   puckDiameter: 59.52,
   puckHeight: 8.11,
   lampHole: 40,

@@ -23,10 +23,16 @@ export const PUCK_LIGHT = {
   height: 8.11,
 } as const;
 
-/** ball bearing of the spinning base: a common thin size, wide enough inside for the cord's plug */
-export const BEARING = { name: '6810ZZ', bore: 50, od: 65, width: 7 } as const;
+/** ball bearings a spinning base can run on */
+export const BEARINGS = {
+  /** one thin ring under the puck, wide enough inside for the cord's plug */
+  '6810': { name: '6810ZZ', count: 1, bore: 50, od: 65, width: 7, screws: 4 },
+  /** skate bearings lying flat on posts, as rollers around the cord */
+  '608': { name: '608', count: 3, bore: 8, od: 22, width: 7, screws: 3 },
+} as const;
+const BEARING = BEARINGS['6810'], SKATE = BEARINGS['608'];
 /** screws that hold the spinning base together */
-export const SPIN_SCREWS = '4 × M3×16 pan-head or socket-head screws';
+export const SPIN_SCREWS = 'M3×16 pan-head or socket-head screws';
 
 /** groove inside each end of the shade: [depth into the wall, distance from the end], end first */
 export const SHADE_GROOVE: readonly [number, number][] = [[0, 0.55], [0.8, 1.6], [0.8, 2.0], [0, 3.05]];
@@ -53,14 +59,21 @@ const SEGS = 192;
  * puck tray are screwed together and stand still, with the cord going down through the middle. The
  * turntable rests on the bearing's outer ring and carries the shade. Lifted by the lid, it
  * rises until it catches under the tray, and so takes the foot along.
+ *
+ * On skate bearings the turntable's cone rests on the outer edges of three rollers instead. They
+ * drop onto posts and stay loose; the tray is screwed straight to a taller hub between them.
  */
 const FOOT = 5.5;
 const BEAR0 = 6.3; // bearing's lower face
 const BEAR1 = BEAR0 + BEARING.width;
 const TURN0 = 6.5; // turntable's lower face
-const POCKET_R = BEARING.od / 2 + 0.2; // loose: the cone above it does the centring
 const CONE0 = BEAR1 - 0.4; // 45° cone that sits on the outer ring's rounded edge
-const WEB_R = 31; // the turntable's hole: clear of the bearing's shield
+const SKATE_R = 27; // the rollers' centres: leaves a 26 mm hole for the cord's plug
+/** the turntable's pocket (loose: the cone above it does the centring) and hole (clear of the bearing's shield) */
+const RACE = {
+  '6810': { pocket: BEARING.od / 2 + 0.2, web: 31 },
+  '608': { pocket: SKATE_R + SKATE.od / 2 + 0.2, web: SKATE_R + SKATE.od / 2 - 1.5 },
+} as const;
 const WEB1 = 15.5;
 const TRAY0 = 16.2;
 const TRAY_FLOOR = 4.6;
@@ -74,6 +87,7 @@ const SPIN_MIN_PUCK = 52; // the screws sit under the puck, inside its spring ar
 export interface KitDims {
   /** the base has a bearing: the shade and lid turn by hand */
   spin: boolean;
+  bearing: ReliefParams['lampBearing'];
   /** shade inside / outside radius and height */
   ri: number;
   ro: number;
@@ -115,7 +129,7 @@ export function kitDims(p: ReliefParams): KitDims {
   const floor = spin ? TRAY0 + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
   const deck = floor + puckH - 0.11;
   return {
-    spin, ri, ro, puckR, puckH, floor, deck,
+    spin, bearing: p.lampBearing, ri, ro, puckR, puckH, floor, deck,
     shadeH: p.lampHeight,
     baseTop: deck + KIT_GRIP,
     r: ro + 7.5,
@@ -135,11 +149,11 @@ export function kitDims(p: ReliefParams): KitDims {
 }
 
 /** smallest shade (inside diameter) whose base has room for this puck, its arms and the fingers */
-export function minKitDiameter(puckDiameter: number, puckHeight: number, spin = false): number {
+export function minKitDiameter(puckDiameter: number, puckHeight: number, spin: ReliefParams['lampBearing'] | null = null): number {
   if (spin) {
     const arms = puckDiameter / 2 + PUCK_GAP + armThickness(puckDiameter / 2, TRAY_FLOOR + puckHeight - 0.11) + SLOT + 2;
     // 10: room beside the puck for the cord to bend down
-    return Math.ceil(2 * (Math.max(puckDiameter / 2 + 10, arms, WEB_R + 2.5) + TRAY_GAP + 5.7));
+    return Math.ceil(2 * (Math.max(puckDiameter / 2 + 10, arms, RACE[spin].web + 2.5) + TRAY_GAP + 5.7));
   }
   const deck = Math.max(5, 13.11 - puckHeight) + puckHeight - 0.11;
   return Math.ceil(2 * (puckDiameter / 2 + PUCK_GAP + armThickness(puckDiameter / 2, deck) + SLOT + 2 + 3.7));
@@ -163,7 +177,7 @@ export function kitIssue(p: ReliefParams, len: (mm: number) => string = (mm) => 
       key: 'puckDiameter',
       value: SPIN_MIN_PUCK,
     };
-  const min = minKitDiameter(p.puckDiameter, p.puckHeight, spin);
+  const min = minKitDiameter(p.puckDiameter, p.puckHeight, spin ? p.lampBearing : null);
   if (p.lampDiameter < min)
     return {
       title: 'Lamp diameter too small for this puck light',
@@ -211,7 +225,7 @@ export interface LampKit {
   puck: Mesh;
   lens: Mesh;
   /** the parts of a spinning base that stand still; `fit` = the bearing's seats alone, to test print */
-  spin?: { foot: Mesh; spacer: Mesh; tray: Mesh; bearing: Mesh; fit: Mesh };
+  spin?: { foot: Mesh; spacer?: Mesh; tray: Mesh; bearing: Mesh; fit: Mesh };
 }
 
 /** solids of the kit in their own coordinates (all parts: bottom at Z = 0; lid: open face at Z = 0, plate up) */
@@ -327,6 +341,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     );
   } else {
     // turntable: pocket for the bearing below, tray well above, flutes to push it by
+    const skate = d.bearing === '608', { pocket: POCKET_R, web: WEB_R } = RACE[d.bearing];
     const c0 = CONE0 - TURN0, web = WEB1 - TURN0;
     const flutes = Math.round((2 * Math.PI * d.r) / 9);
     base = make(
@@ -340,20 +355,31 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
       baseFingers,
     );
 
-    const screwDeg = (i: number) => 45 + 90 * i;
-    const atScrews = (r: number, z0: number, z1: number) => around(4, (i) => k(prism(k(circle(r).translate(SCREW_R, 0)), z0, z1).rotate(0, 0, screwDeg(i))));
+    // under the puck, clear of its finger notches and the cord; between the rollers
+    const screwDeg = (i: number) => (skate ? 30 + 120 * i : 45 + 90 * i);
+    const atScrews = (r: number, z0: number, z1: number) => around(BEARINGS[d.bearing].screws, (i) => k(prism(k(circle(r).translate(SCREW_R, 0)), z0, z1).rotate(0, 0, screwDeg(i))));
     // foot: a plate with a tube through the bearing; the shoulder lifts the inner ring only
-    const fr = d.r - 2, hubTop = BEAR1 - 0.4;
-    const footBody = turned([
-      [0, 0], [fr - 0.6, 0], [fr, 0.6], [fr, FOOT - 1], [fr - 1, FOOT], [CLAMP_R, FOOT], [CLAMP_R, BEAR0], [HUB_R, BEAR0], [HUB_R, hubTop - 0.6], [HUB_R - 0.6, hubTop], [0, hubTop],
+    const atRollers = (f: () => Manifold) => around(3, (i) => k(k(f().translate(SKATE_R, 0, 0)).rotate(0, 0, 90 + 120 * i)));
+    const fr = d.r - 2, hubTop = skate ? TRAY0 : BEAR1 - 0.4;
+    const plate: Pt[] = [[0, 0], [fr - 0.6, 0], [fr, 0.6], [fr, FOOT - 1], [fr - 1, FOOT]];
+    // skate: the hub is scooped out around the rollers, which sit on shouldered posts
+    const footBody = skate
+      ? k(MF.union([
+          turned([...plate, [0, FOOT]]),
+          k(prism(circle(24.5), 1, hubTop).subtract(k(MF.union(atRollers(() => prism(circle(SKATE.od / 2 + 0.7), FOOT, hubTop + over)))))),
+          ...atRollers(() => turned([[0, 1], [5.5, 1], [5.5, BEAR0], [3.93, BEAR0], [3.93, BEAR1 - 1], [3.43, BEAR1 - 0.5], [0, BEAR1 - 0.5]])),
+        ]))
+      : turned([
+      ...plate, [CLAMP_R, FOOT], [CLAMP_R, BEAR0], [HUB_R, BEAR0], [HUB_R, hubTop - 0.6], [HUB_R - 0.6, hubTop], [0, hubTop],
     ]);
-    const tube = k(prism(circle(TUBE_R), -over, hubTop + over).subtract(k(MF.union(atScrews(4, -2 * over, hubTop + 2 * over)))));
-    const cordY = [fr - 8, (fr + TUBE_R) / 2, TUBE_R + 8];
+    const tubeR = skate ? 13.3 : TUBE_R;
+    const tube = k(prism(circle(tubeR), -over, hubTop + over).subtract(k(MF.union(atScrews(4, -2 * over, hubTop + 2 * over)))));
+    const cordY = [fr - 8, (fr + tubeR) / 2, tubeR + 8];
     const foot = make(
       footBody,
       [
         tube,
-        ...atScrews(1.35, 1.5, hubTop + over),
+        ...atScrews(1.35, 1, hubTop + over),
         prism(rect(2 * out, 10, 0, 0), -over, 2.2), // air path
         prism(rect(CORD_W, out, 0, out / 2), -over, 3.6),
       ],
@@ -361,7 +387,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
       cordY.flatMap((y) => [-1, 1].map((s) => prism(rect(0.9, 4, s * (CORD_W / 2 + 0.05), y), 0, 0.8))),
     );
     const spacerH = TRAY0 - BEAR1;
-    const spacer = make(prism(ringOf(CLAMP_R, 16), 0, spacerH), atScrews(1.75, -over, spacerH + over), []);
+    const spacer = skate ? null : make(prism(ringOf(CLAMP_R, 16), 0, spacerH), atScrews(1.75, -over, spacerH + over), []);
     const tray = make(
       prism(circle(trayR), 0, deck),
       [
@@ -373,17 +399,19 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
       ],
       hooks,
     );
-    const B = BEARING, bo = B.od / 2, bi = B.bore / 2;
-    const ball = turned([
-      [bi, 0.3], [bi + 0.3, 0], [27.5, 0], [27.5, 0.3], [30.9, 0.3], [30.9, 0], [bo - 0.3, 0], [bo, 0.3],
-      [bo, B.width - 0.3], [bo - 0.3, B.width], [30.9, B.width], [30.9, B.width - 0.3], [27.5, B.width - 0.3], [27.5, B.width], [bi + 0.3, B.width], [bi, B.width - 0.3],
+    // the bearing with its shields set back: e = inner ring's outside, f = outer ring's inside radius
+    const B = BEARINGS[d.bearing], bo = B.od / 2, bi = B.bore / 2, [e, f] = skate ? [6, 9.5] : [27.5, 30.9];
+    const ring = turned([
+      [bi, 0.3], [bi + 0.3, 0], [e, 0], [e, 0.3], [f, 0.3], [f, 0], [bo - 0.3, 0], [bo, 0.3],
+      [bo, B.width - 0.3], [bo - 0.3, B.width], [f, B.width], [f, B.width - 0.3], [e, B.width - 0.3], [e, B.width], [bi + 0.3, B.width], [bi, B.width - 0.3],
     ]);
+    const ball = skate ? k(MF.union(atRollers(() => ring))) : ring;
     const fit = k(MF.union([
       k(base.intersect(prism(circle(POCKET_R + 3.3), 0, web))),
       k(foot.intersect(prism(circle(WEB_R - 2), 0, hubTop))),
-      k(spacer.translate(POCKET_R + 3.3 + CLAMP_R + 4, 0, 0)),
+      ...(spacer ? [k(spacer.translate(POCKET_R + 3.3 + CLAMP_R + 4, 0, 0))] : []),
     ]));
-    spin = { foot: toMesh(foot), spacer: toMesh(spacer), tray: toMesh(tray), bearing: toMesh(ball), fit: toMesh(fit) };
+    spin = { foot: toMesh(foot), spacer: spacer ? toMesh(spacer) : undefined, tray: toMesh(tray), bearing: toMesh(ball), fit: toMesh(fit) };
   }
 
   // ---- lid -------------------------------------------------------------------------------------
