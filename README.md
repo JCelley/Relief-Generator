@@ -121,6 +121,7 @@ Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder
 |---|---|---|
 | None | LED puck light, tea light, battery candle | Set it over the light. |
 | Snap-on base & lid | A finished table lamp on a 3DZWMAN LED Lamp Kit 001 puck light ([Amazon item B0FKN4GW44](https://www.amazon.com/dp/B0FKN4GW44)), or any puck light you measure | Two more parts, sized from the lamp diameter and wall thickness, with their own **Base STL** and **Lid STL** buttons. See below. |
+| Spinning base & lid | The same lamp, with a shade you turn by hand to see every picture | Runs on a bought 6810ZZ ball bearing (50 × 65 × 7 mm). The light and cord stand still. See below. |
 | Lip for a puck light | Puck lights | 2 mm inward ledge at the bottom; **Lip width** sets the opening (shown in the info box). |
 | Ring fitter | Lamps with a harp (spider washer, ~7/16" / 11 mm hole), E12/E14 sockets (~29 mm shade ring), E26/E27 sockets (~40 mm shade ring), pendant cord sets | A hub with a centre hole on three spokes in the solid band. **Fitter at** top (harp, pendant) or bottom (sits on a table-lamp socket). The fitter is always printed on the bed, so a top fitter prints the shade upside down (pictures turned to suit). Measure your harp stud or socket and add a little clearance. |
 
@@ -134,6 +135,21 @@ The base holds the puck light in a snap-in pocket with a cord channel at the bac
 - **Lamp** in the 3D view shows the whole lamp assembled, pulled apart, or the shade alone.
 
 The base was printed and tested on a 127 mm lamp. The lid's snaps were made stronger after that print, and other sizes are scaled from it, so check the fit before a long print.
+
+#### Spinning base and lid
+
+The shade and lid turn on a ball bearing under the puck light; the light and its cord stand still. The shade and lid are the same as for the snap-on base, so ones you already printed fit. The lamp is about 16 mm taller than with the snap-on base.
+
+To buy: one **6810ZZ** bearing (also sold as 61810-2Z; 50 mm inside, 65 mm outside, 7 mm thick) and four **M3 × 16** screws with pan or socket heads. ZZ means metal shields, which turn more easily than the rubber seals of a 2RS.
+
+1. Print **Bearing test + spacer** first. The bearing should drop over the hub and into the ring by hand, without wobbling. Keep the spacer: the lamp needs it.
+2. Print the **Foot**, **Turntable**, **Puck tray** and **Lid** in PETG with 3 walls and 15 % infill, no supports.
+3. Put the bearing on the foot's hub, the turntable over the bearing, and the spacer on top of the hub.
+4. Feed the cord's plug down through the tray, spacer and foot (the hole passes a plug or switch up to about 16 × 20 mm). Screw the tray to the foot with the four screws, through the spacer. Tighten gently: they cut their own thread.
+5. Lay the cord in the groove under the puck, click the puck in, and press the cord into the channel under the foot.
+6. Click on the shade and lid. Turn it by the ribbed edge or the lid.
+
+The shade must be at least 93 mm inside for the 3DZWMAN puck, and the puck at least 52 mm across. Picked up by the lid, the turntable rises about 1 mm and catches under the tray, so the whole lamp comes along. If a new bearing feels stiff, that is its grease: rinse it out with degreaser and add a drop of light oil. This base has not been printed yet.
 
 Use an LED bulb: PLA softens at about 60 °C. **Spin** in the 3D view turns the lamp about its axis at the set **rpm**. **Animate (strobe)** simulates a strobe light that flashes each time the next picture faces you, so the pictures play like a flip book (pictures per second = rpm × pictures ÷ 60; about 10–12 looks smooth). In real life that needs a strobe synced to the turntable (or a zoetrope with slits); under steady light the pictures just slide past. It is exported standing up, ready to print without supports.
 

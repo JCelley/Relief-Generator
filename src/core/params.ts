@@ -181,8 +181,8 @@ export interface ReliefParams {
   lampDivider: number;
   /** lamp shade: inward lip at the bottom to rest on a puck light (mm) */
   lampLip: number;
-  /** lamp shade hardware: open, snap-on base and lid, lip for a puck light, or a ring fitter (spider washer / socket ring) */
-  lampFitter: 'none' | 'snap' | 'lip' | 'ring';
+  /** lamp shade hardware: open, snap-on base and lid (`spin`: on a ball bearing), lip for a puck light, or a ring fitter (spider washer / socket ring) */
+  lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring';
   /** snap-on base: measured diameter and height of the puck light (mm) */
   puckDiameter: number;
   puckHeight: number;

@@ -16,6 +16,10 @@ const PART_LOOK: Record<PreviewPart['name'], THREE.MeshStandardMaterialParameter
   lid: { color: 0x8a5a3a, roughness: 0.75, metalness: 0, emissive: 0x8a5a3a, emissiveIntensity: 0.22 },
   puck: { color: 0xc9ccd1, roughness: 0.4, metalness: 0.6 },
   lens: { color: 0xfff3d6, roughness: 0.6, metalness: 0, emissive: 0xffd9a0, emissiveIntensity: 0.9 },
+  foot: { color: 0x5b4334, roughness: 0.75, metalness: 0, emissive: 0x5b4334, emissiveIntensity: 0.22 },
+  tray: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
+  spacer: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
+  bearing: { color: 0xb4bac2, roughness: 0.3, metalness: 0.8, emissive: 0xb4bac2, emissiveIntensity: 0.15 },
 };
 
 const FINISHES: Record<Exclude<Finish, 'backlit'>, { color: number; roughness: number; metalness: number }> = {
@@ -55,7 +59,7 @@ export class ReliefPreview {
   private lithoRest: THREE.Mesh | null = null;
   private lithoH: Float32Array | null = null;
   /** snap-on base, lid and puck light of a lamp */
-  private parts: { name: PreviewPart['name']; mesh: THREE.Mesh }[] = [];
+  private parts: { name: PreviewPart['name']; still?: boolean; mesh: THREE.Mesh }[] = [];
   private partMats = Object.fromEntries(Object.entries(PART_LOOK).map(([k, v]) => [k, new THREE.MeshStandardMaterial(v)])) as Record<PreviewPart['name'], THREE.MeshStandardMaterial>;
   private kitView: KitView = 'assembled';
   /** lowest and highest point of the assembled lamp, measured from the shade's middle */
@@ -318,7 +322,7 @@ export class ReliefPreview {
       mesh.geometry.dispose();
     }
     this.kitBox = null;
-    this.parts = parts.map(({ name, pos, idx }) => {
+    this.parts = parts.map(({ name, pos, idx, still }) => {
       const p = new Float32Array(pos.length);
       for (let k = 0; k < pos.length; k += 3) {
         p[k] = pos[k];
@@ -336,9 +340,9 @@ export class ReliefPreview {
       this.kitBox.hi = Math.max(this.kitBox.hi, b.max.y);
       this.shadeSize.w = Math.max(this.shadeSize.w, b.max.x - b.min.x);
       const mesh = new THREE.Mesh(geom, this.partMats[name]);
-      mesh.rotation.y = this.lithoTop?.rotation.y ?? 0;
+      mesh.rotation.y = still ? 0 : (this.lithoTop?.rotation.y ?? 0);
       this.scene.add(mesh);
-      return { name, mesh };
+      return { name, still, mesh };
     });
     this.arrangeParts();
   }
@@ -348,14 +352,18 @@ export class ReliefPreview {
     const on = this.kitBox && this.kitView !== 'shade' ? this.kitBox : null;
     const gap = on && this.kitView === 'exploded' ? Math.max(30, this.shadeSize.w * 0.3) : 0;
     // pulled apart, the puck floats halfway between the base and the shade
-    const lift = { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap };
-    const mid = on ? (on.lo + lift.base + on.hi + lift.lid) / 2 : 0;
+    const spin = this.parts.some((p) => p.name === 'foot');
+    const lift = spin
+      ? { lid: 0.8 * gap, puck: -0.55 * gap, lens: -0.55 * gap, tray: -1.1 * gap, spacer: -1.5 * gap, base: -2 * gap, bearing: -2.7 * gap, foot: -3.3 * gap }
+      : { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap, tray: 0, spacer: 0, bearing: 0, foot: 0 };
+    const lowest = spin ? lift.foot : lift.base;
+    const mid = on ? (on.lo + lowest + on.hi + lift.lid) / 2 : 0;
     for (const { name, mesh } of this.parts) {
       mesh.visible = Boolean(on);
       mesh.position.y = lift[name] - mid;
     }
     for (const m of [this.lithoTop, this.lithoRest]) if (m) m.position.y = -mid;
-    if (this.kitBox) this.size = { ...this.size, w: this.shadeSize.w, h: on ? on.hi + lift.lid - on.lo - lift.base : this.shadeSize.h };
+    if (this.kitBox) this.size = { ...this.size, w: this.shadeSize.w, h: on ? on.hi + lift.lid - on.lo - lowest : this.shadeSize.h };
   }
 
   setKitView(v: KitView) {
@@ -388,7 +396,7 @@ export class ReliefPreview {
   private setPartAngle(a: number) {
     if (this.lithoTop) this.lithoTop.rotation.y = a;
     if (this.lithoRest) this.lithoRest.rotation.y = a;
-    for (const { mesh } of this.parts) mesh.rotation.y = a;
+    for (const { mesh, still } of this.parts) if (!still) mesh.rotation.y = a;
   }
 
   /** advances a spinning lamp shade; true when it moved */

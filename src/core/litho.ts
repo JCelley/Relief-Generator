@@ -1,7 +1,7 @@
 import { Grid, mapGrid, normalizeRobust } from './grid';
 import { toMachiningGrid, MachGrid } from './resample';
 import { minLithoRadius, type ReliefParams } from './params';
-import { SHADE_GROOVE } from './lampKit';
+import { SHADE_GROOVE, wantsKit } from './lampKit';
 import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, mergeMeshes, upsideDown } from './mesh';
 
 /**
@@ -37,7 +37,7 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): Ma
   if (lamp) {
     // solid bands top and bottom, dividers between the pictures (the seam is one of them)
     // the band must hold the lip, the fitter's spokes, or the rims of the snap-on base and lid
-    const band = Math.max(p.lithoBorder, p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || p.lampFitter === 'snap' ? 4 : 0);
+    const band = Math.max(p.lithoBorder, p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || wantsKit(p) ? 4 : 0);
     const n = Math.max(1, panels);
     const pw = m.widthMm / n;
     for (let j = 0; j < m.ny; j++)
@@ -148,7 +148,7 @@ export function hasOutline(p: ReliefParams): boolean {
  */
 export function lithoMesh(m: MachGrid, p: ReliefParams): { mesh: Mesh; upright: boolean } {
   if (p.lithoShape === 'lamp') {
-    let mesh = lampMesh(m, p.lampFitter === 'lip' ? p.lampLip : 0, 2, p.lampFitter === 'snap' ? SHADE_GROOVE : []);
+    let mesh = lampMesh(m, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : []);
     if (p.lampFitter === 'ring') {
       // the fitter is printed on the bed; a top fitter means printing the shade upside down
       if (p.lampFitterEnd === 'top') mesh = upsideDown(mesh, m.heightMm);

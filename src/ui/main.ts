@@ -6,12 +6,13 @@ import type { RawInputs } from '../core/relief';
 import type { MaskModelKey, Device } from '../models/infer';
 import type { MachGrid } from '../core/resample';
 import type { ComputeRequest, ComputeResponse, ExportKind, GcodeOp, ModelRequest, ModelResponse, ReliefStats } from '../workers/protocol';
+import { isKitExport } from '../workers/protocol';
 import { FIELDS, Field, CAM_GROUPS, CamGroup } from './schema';
 import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { PUCK_LIGHT, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARING, PUCK_LIGHT, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog } from './images';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
@@ -528,6 +529,10 @@ function syncOutputs(force = false) {
   for (const id of ['width', 'heightOut']) ($(id).parentElement as HTMLElement).hidden = lamp;
   $('viewCtl').hidden = litho;
   $('strobeCtl').hidden = !lamp;
+  $('expBase').textContent = isSpinKit(params) ? 'Turntable STL' : 'Base STL';
+  $('expBase').title = isSpinKit(params)
+    ? 'The part that turns: sits on the ball bearing and clicks into the bottom of the shade.'
+    : 'Lamp base: holds the puck light and clicks into the bottom of the shade. Sized to the lamp diameter and the puck light.';
   $('puckNote').hidden = $('kitCtl').hidden = !wantsKit(params);
   $('presetRow').hidden = litho;
   $('lithoTips').hidden = !litho;
@@ -646,7 +651,7 @@ ${n} picture${n === 1 ? '' : 's'}, each ${fmtLen((Math.PI * D) / Math.max(1, n))
 function kitInfo(): string {
   if (!wantsKit(params) || kitProblem(params)) return '';
   const d = kitDims(params);
-  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall`;
+  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall` + (d.spin ? `\nto buy: ${BEARING.name} bearing (${BEARING.bore} × ${BEARING.od} × ${BEARING.width} mm), ${SPIN_SCREWS}` : '');
 }
 
 function toolInfo(s: ReliefStats): string {
@@ -660,7 +665,7 @@ tool   ${name}: can't reach ${(100 * s.missedFrac).toFixed(1)} % (up to ${fmtLen
 /** red warning over the 3D view and in the panel when the base and lid can't be made, with a button that fixes it */
 function updateKitAlert() {
   const issue = wantsKit(params) ? kitIssue(params, fmtLen) : null;
-  for (const k of ['lampDiameter', 'lithoMax'] as const) inputs.get(k)?.input.parentElement?.classList.toggle('bad', issue?.key === k);
+  for (const k of ['lampDiameter', 'lithoMax', 'puckDiameter'] as const) inputs.get(k)?.input.parentElement?.classList.toggle('bad', issue?.key === k);
   for (const id of ['kitAlert', 'kitAlertPanel']) {
     const box = $(id);
     box.hidden = !issue;
@@ -678,7 +683,7 @@ function updateKitAlert() {
     text.textContent = issue.text;
     const fix = document.createElement('button');
     fix.type = 'button';
-    fix.textContent = `Set ${issue.key === 'lampDiameter' ? 'lamp diameter' : 'max thickness'} to ${fmtLen(issue.value)}`;
+    fix.textContent = `Set ${{ lampDiameter: 'lamp diameter', lithoMax: 'max thickness', puckDiameter: 'puck light Ø' }[issue.key]} to ${fmtLen(issue.value)}`;
     fix.addEventListener('click', () => {
       params[issue.key] = issue.value;
       syncInputs();
@@ -881,6 +886,7 @@ function drawRelief(z: Float32Array, nx: number, ny: number, stats: ReliefStats)
 }
 
 // ---- photo loading -------------------------------------------------------------------------------
+const KIT_BUTTONS = ['expBase', 'expLid', 'expFoot', 'expTray', 'expFit'];
 function setExportsEnabled(on: boolean) {
   // STEP and height maps are for CAM; a lithophane goes to the slicer as STL / 3MF
   const litho = params.mode === 'lithophane';
@@ -895,6 +901,9 @@ function setExportsEnabled(on: boolean) {
     expWedge: litho,
     expBase: wantsKit(params),
     expLid: wantsKit(params),
+    expFoot: isSpinKit(params),
+    expTray: isSpinKit(params),
+    expFit: isSpinKit(params),
     expRough: !litho && params.roughOn,
     expFinish: !litho,
     expDetail: !litho && params.detailOn,
@@ -906,7 +915,7 @@ function setExportsEnabled(on: boolean) {
     const b = $(id) as HTMLButtonElement;
     b.hidden = !vis;
     // the base and lid depend on the sizes only, not on the pictures
-    b.disabled = id === 'expBase' || id === 'expLid' ? exporting || kitProblem(params) !== null : !on;
+    b.disabled = KIT_BUTTONS.includes(id) ? exporting || kitProblem(params) !== null : !on;
   }
 }
 
@@ -1150,14 +1159,17 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
       gcode: [`_${exportOp}`, 'nc', 'text/plain'],
       stand: ['_stand', 'stl', 'model/stl'],
       wedge: ['litho_test_strip', 'stl', 'model/stl'],
-      lampBase: ['lamp_base', 'stl', 'model/stl'],
+      lampBase: [isSpinKit(params) ? 'lamp_turntable' : 'lamp_base', 'stl', 'model/stl'],
       lampLid: ['lamp_lid', 'stl', 'model/stl'],
+      lampFoot: ['lamp_foot', 'stl', 'model/stl'],
+      lampTray: ['lamp_puck_tray', 'stl', 'model/stl'],
+      lampFit: ['lamp_bearing_test_and_spacer', 'stl', 'model/stl'],
     };
     const [suffix, ext, mime] = FILES[m.kind];
     const blob = new Blob([m.bytes as BlobPart], { type: mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = ['wedge', 'lampBase', 'lampLid'].includes(m.kind) ? `${suffix}.${ext}` : `${isLamp() && m.kind !== 'stand' ? 'lamp_shade' : photoName}${suffix}.${ext}`;
+    a.download = m.kind === 'wedge' || isKitExport(m.kind) ? `${suffix}.${ext}` : `${isLamp() && m.kind !== 'stand' ? 'lamp_shade' : photoName}${suffix}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1438,7 +1450,7 @@ textPanel.render();
 let exportOp: GcodeOp = 'finishing';
 let setupWin: Window | null = null;
 function doExport(kind: ExportKind, label: string, op?: GcodeOp) {
-  if (!haveInputsFor() && kind !== 'lampBase' && kind !== 'lampLid') return;
+  if (!haveInputsFor() && !isKitExport(kind)) return;
   exportKind = label;
   exporting = true;
   if (op) exportOp = op;
@@ -1551,7 +1563,10 @@ $('exp3mf').addEventListener('click', () => doExport('3mf', '3MF'));
 $('expPng').addEventListener('click', () => doExport('png', 'Height map'));
 $('expStand').addEventListener('click', () => doExport('stand', 'Stand STL'));
 $('expWedge').addEventListener('click', () => doExport('wedge', 'Test strip STL'));
-$('expBase').addEventListener('click', () => doExport('lampBase', 'Base STL'));
+$('expBase').addEventListener('click', () => doExport('lampBase', isSpinKit(params) ? 'Turntable STL' : 'Base STL'));
+$('expFoot').addEventListener('click', () => doExport('lampFoot', 'Foot STL'));
+$('expTray').addEventListener('click', () => doExport('lampTray', 'Puck tray STL'));
+$('expFit').addEventListener('click', () => doExport('lampFit', 'Bearing test STL'));
 $('expLid').addEventListener('click', () => doExport('lampLid', 'Lid STL'));
 $('kitView').addEventListener('change', () => preview.setKitView(($('kitView') as HTMLSelectElement).value as KitView));
 $('expRough').addEventListener('click', () => doExport('gcode', 'Roughing G-code', 'roughing'));

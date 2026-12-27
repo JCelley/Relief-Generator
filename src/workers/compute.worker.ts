@@ -12,6 +12,7 @@ import { simulateCut, CutResult } from '../core/cutter';
 import { meshTo3mf, heightmapPng } from '../core/files';
 import { geometryKey, CAM_KEYS, type ReliefParams } from '../core/params';
 import type { ComputeRequest, ComputeResponse, PreviewPart, PreviewPaths } from './protocol';
+import { isKitExport } from './protocol';
 import { finishingPaths, finishingRuns, floorSkip, topSkip, roughRest, toolRadiusAt, roughingPaths, detailRegion, detailPaths, cutoutPath, writeGcode, previewSegments, chipRatio, type Toolpath, type GcodeOpts } from '../core/cam';
 import type { Cutter } from '../core/cutter';
 import { setupSheet } from '../core/setup';
@@ -296,8 +297,9 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
           try {
             const { dims, kit } = await lampKitFor(p);
             const at = kitPlacement(dims);
-            const part = (name: PreviewPart['name'], dz: number): PreviewPart => ({ name, pos: moved(kit[name], dz).pos, idx: kit[name].idx.slice() });
-            parts = [part('base', at.base), part('lid', at.lid), part('puck', at.puck), part('lens', at.puck)];
+            const part = (name: PreviewPart['name'], m: Mesh, dz: number, still = false): PreviewPart => ({ name, pos: moved(m, dz).pos, idx: m.idx.slice(), still });
+            parts = [part('base', kit.base, at.base), part('lid', kit.lid, at.lid), part('puck', kit.puck, at.puck, dims.spin), part('lens', kit.lens, at.puck, dims.spin)];
+            if (kit.spin) for (const n of ['foot', 'bearing', 'spacer', 'tray'] as const) parts.push(part(n, kit.spin[n], at[n], true));
             for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
           } catch (e) {
             // still show the shade; the Base and Lid buttons report the problem
@@ -344,15 +346,21 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         done(meshToStl(m), `stand for a ${tMax.toFixed(1)} mm plate (slot ${(tMax + 0.4).toFixed(1)} mm, tilted 10°)`);
         return;
       }
-      if (req.kind === 'lampBase' || req.kind === 'lampLid') {
+      if (isKitExport(req.kind)) {
         const { dims, kit } = await lampKitFor(p);
-        const isLid = req.kind === 'lampLid';
         // each lies the way it prints: the lid upside down, on its flat plate
-        const m = isLid ? upsideDown(kit.lid, 0) : kit.base;
-        done(
-          meshToStl(placeOnBed(m)),
-          `${(2 * dims.r).toFixed(1)} mm across, prints without supports` + (isLid ? '' : `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`),
-        );
+        const m = {
+          lampBase: kit.base, lampLid: upsideDown(kit.lid, 0), lampFoot: kit.spin?.foot, lampTray: kit.spin?.tray, lampFit: kit.spin?.fit,
+        }[req.kind];
+        if (!m) throw new Error('this part belongs to the spinning base');
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i < m.pos.length; i += 3) {
+          lo = Math.min(lo, m.pos[i]);
+          hi = Math.max(hi, m.pos[i]);
+        }
+        const puck = `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`;
+        const note = { lampBase: dims.spin ? ', for a 6810ZZ bearing (50 × 65 × 7 mm)' : puck, lampLid: '', lampFoot: '', lampTray: puck, lampFit: ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
+        done(meshToStl(placeOnBed(m)), `${(hi - lo).toFixed(1)} mm across, prints without supports${note}`);
         return;
       }
       const { mach } = machFor(p);
