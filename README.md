@@ -113,6 +113,17 @@ Set **Make** to **Lithophane (3D print)**. Instead of a carved shape, the tool m
 
 **Test strip** prints a 100 × 20 mm strip of 10 grey steps, white to black, made with your thickness settings. Hold it to your light: you should see 10 distinct steps. If the darkest few look the same, lower Max thickness; if the lightest few look the same or show pinholes, raise Min thickness.
 
+### Text on a lithophane
+
+**Text → Add text** puts a line on the lithophane; add as many as you like. Fonts, letter height, spacing, arc, rotation and position work as on a CNC relief. The view above the list shows the lithophane lit from behind, with a lamp shade unrolled and its pictures numbered: drag a text to move it (arrow keys nudge the picked one). The 3D view turns the lamp so the text you are editing faces you.
+
+- **Place** (lamp shade): **Around the whole shade** runs over the dividers and across the seam, once or several times (**Repeat**). **On the pictures I pick** puts the same text on each picture you select; it stays with them when you change their order.
+- **Letters**: **Glowing** (Min thickness, light shines through) or **Dark** (Max thickness).
+- **Background**: an **Outline** round the letters or a **Solid strip** behind them, in the opposite tone, so they read on a busy photo; or none.
+- **Fit** sizes the letters to go once round the shade, or to fill the picture.
+
+Letters of 6 mm or more print and read best with a 0.4 mm nozzle. The rims that hold the lamp hardware stay solid, so text can't weaken them.
+
 ### Lamp shade
 
 Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder with ◀ ▶). They wrap all the way around a cylinder in that order, each one centre-cropped to an equal slice (π × diameter ÷ number of pictures). For a flip-book effect as it turns, use 6 or more frames of a scene that changes a little each time; frames from a short video work well. Settings: **Lamp diameter** (inside), **Lamp height**, **Divider** (solid strip between pictures), **Frame** (solid bands top and bottom) and **Lamp hardware**:
@@ -205,6 +216,7 @@ The core pipeline (`src/core/`) is pure TypeScript with no DOM, so it runs uncha
 | `src/core/bspline.ts` | Separable least-squares bicubic B-spline fit, tolerance-driven control net |
 | `src/core/step.ts` | STEP AP214 writer (surface body or closed solid) |
 | `src/core/mesh.ts` | Closed meshes: heightfield, outline-cut shapes, lamp shade, stand; binary STL |
+| `src/core/lithoText.ts` | Text on a lithophane: glowing or dark letters, around a lamp shade or on chosen pictures |
 | `src/core/lampKit.ts` | Snap-on lamp base and lid sized from the shade and puck light (solid modelling with `manifold-3d`) |
 | `src/core/litho.ts` | Lithophane thickness mapping, outlines (rounded, oval, heart, hanging hole) |
 | `src/core/cutter.ts` | Tool simulation (ball, tapered ball, V-bit, flat) |

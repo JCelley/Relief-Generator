@@ -50,7 +50,8 @@ export interface LampImage {
 export class LampImages {
   list: LampImage[] = [];
   version = 0;
-  constructor(private host: HTMLElement, private onChange: () => void) {}
+  /** `onMove`: pictures changed places (new place of picture k, or null when it was taken out) */
+  constructor(private host: HTMLElement, private onChange: () => void, private onMove: (to: (k: number) => number | null) => void = () => {}) {}
 
   async add(files: Iterable<File>) {
     for (const f of files) {
@@ -113,12 +114,14 @@ export class LampImages {
     const j = k + d;
     if (j < 0 || j >= this.list.length) return;
     [this.list[k], this.list[j]] = [this.list[j], this.list[k]];
+    this.onMove((i) => (i === k ? j : i === j ? k : i));
     this.changed();
   }
 
   private remove(k: number) {
     this.list[k].bmp.close();
     this.list.splice(k, 1);
+    this.onMove((i) => (i === k ? null : i > k ? i - 1 : i));
     this.changed();
   }
 

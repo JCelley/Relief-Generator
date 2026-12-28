@@ -3,7 +3,7 @@
  * (with the font's kerning) or along an arc, letter by letter. The mask is centred on the item's
  * position; the worker turns it into the carving profile.
  */
-import { rasterKey, type TextItem, type TextMask } from '../core/text';
+import { rasterKey, type TextBase, type TextMask } from '../core/text';
 import { fontDef, cssFont } from './fonts';
 
 const ctx2d = () => document.createElement('canvas').getContext('2d')!;
@@ -23,7 +23,7 @@ export interface TextLayoutInfo {
   hMm: number;
 }
 
-export async function rasterizeText(t: TextItem): Promise<TextMask & TextLayoutInfo> {
+export async function rasterizeText(t: TextBase): Promise<TextMask & TextLayoutInfo> {
   const f = fontDef(t.font);
   const ratio = await capRatio(cssFont(f, 100), f.weight, f.family);
   await document.fonts.load(cssFont(f, 100), t.text || 'H');

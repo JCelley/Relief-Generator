@@ -18,9 +18,12 @@ import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Mater
 import type { Cutter, ToolType } from '../core/cutter';
 import { loadTools, saveTools, defaultName, sameTool, type LibTool } from './tools';
 import { initTooltips } from './tooltip';
-import { TextPanel } from './textPanel';
+import { TextPanel, reliefTextKind } from './textPanel';
+import { lithoTextKind } from './lithoTextPanel';
 import { rasterizeText } from './textRaster';
 import { rasterKey, isCarved, type TextItem } from '../core/text';
+import { lithoTextSpots, remapPics, type LithoText, type LithoTextSpace } from '../core/lithoText';
+import { lampRim } from '../core/litho';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MM_PER_IN = 25.4;
@@ -490,7 +493,16 @@ function syncOutputs(force = false) {
   $('camSection').hidden = litho;
   $('stockSection').hidden = litho;
   $('textSection').hidden = litho;
+  $('lithoTextSection').hidden = !litho;
+  // a new shape has other choices (pictures, repeats)
+  const kindNow = isLamp() ? 'lamp' : 'flat';
+  if (litho && kindNow !== lithoTextShape) {
+    lithoTextShape = kindNow;
+    lithoTextPanel.render();
+  }
   updateTextInfo();
+  updateLithoTextInfo();
+  drawLithoLayout();
   $('widthLabel').textContent = litho ? 'Width' : 'Picture width';
   $('heightLabel').textContent = litho ? 'Height' : 'Picture height';
   vis('outlineCorner', params.outlineShape === 'rounded');
@@ -784,7 +796,7 @@ const textSizes = new Map<string, { wMm: number; hMm: number }>();
 let textsDrawing = false;
 /** true when every text item's letters are in the worker; otherwise draws them and asks again */
 function textsReady(): boolean {
-  const items = params.mode === 'relief' ? params.texts : [];
+  const items = params.mode === 'relief' ? params.texts : params.lithoTexts;
   const missing = items.filter((t) => !textsSent.has(rasterKey(t)));
   if (!missing.length) return true;
   if (textsDrawing) return false;
@@ -792,7 +804,7 @@ function textsReady(): boolean {
   const uniq = [...new Map(missing.map((t) => [rasterKey(t), t])).values()];
   Promise.all(uniq.map(rasterizeText))
     .then((rs) => {
-      const keep = [...new Set([...params.texts.map(rasterKey), ...rs.map((r) => r.key)])];
+      const keep = [...new Set([...params.texts.map(rasterKey), ...params.lithoTexts.map(rasterKey), ...rs.map((r) => r.key)])];
       sendCompute({ type: 'texts', keep, add: rs.map(({ key, w, h, pxPerMm, mask }) => ({ key, w, h, pxPerMm, mask })) }, rs.map((r) => r.mask.buffer));
       for (const r of rs) {
         textsSent.add(r.key);
@@ -831,7 +843,10 @@ let lampSent = '';
 const lampImgs = new LampImages($('lampList'), () => {
   $('lampCount').textContent = lampImgs.list.length ? `(${lampImgs.list.length})` : '';
   updateDims();
+  lithoTextPanel.render();
   onParamsChanged();
+}, (to) => {
+  params.lithoTexts = remapPics(params.lithoTexts, to);
 });
 /** composes the strip of lamp pictures and sends it, when the pictures or the lamp size changed */
 function sendLampInputs() {
@@ -1080,6 +1095,7 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
     lastStats = m.stats;
     let shown = m.z;
     if (m.mesh) {
+      lithoSpace = { W: m.stats.widthMm, H: m.stats.heightMm, lamp: Boolean(m.mesh.axis), panels: lampImgs.list.length, divider: params.lampDivider };
       preview.setLithoMesh(m.mesh.pos, m.mesh.idx, m.mesh.h, m.mesh.topTris, m.mesh.upright, m.mesh.axis, m.mesh.parts);
       applySpin();
     }
@@ -1115,6 +1131,8 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
     updateCamInfo();
     drawRelief(shown, m.nx, m.ny, m.stats);
     drawLayout();
+    updateLithoTextInfo();
+    drawLithoLayout();
     updateDims();
     setExportsEnabled(true);
     if (dirty) requestRelief();
@@ -1436,7 +1454,8 @@ function fitPicture(fill: boolean) {
   window.addEventListener('resize', () => drawLayout());
 }
 
-const textPanel = new TextPanel($('textList'), $('textEdit'), {
+const textPanel = new TextPanel<TextItem>($('textList'), $('textEdit'), {
+  kind: reliefTextKind(() => Math.max(0.5, Math.min(3, params.reliefHeight / 2))),
   items: () => params.texts,
   setItems: (t) => {
     params.texts = t;
@@ -1447,10 +1466,217 @@ const textPanel = new TextPanel($('textList'), $('textEdit'), {
     drawLayout();
     onParamsChanged();
   },
-  defaultHeight: () => Math.max(0.5, Math.min(3, params.reliefHeight / 2)),
 });
 $('textAdd').addEventListener('click', () => textPanel.add());
 textPanel.render();
+
+// ---- text on a lithophane: an unrolled, backlit view to place it in ------------------------------
+/** the lithophane last computed, which the view shows (null before the first one) */
+let lithoSpace: LithoTextSpace | null = null;
+let lithoTextShape = '';
+let lithoK = 1;
+let lithoSnap = { x: false, y: false };
+
+/** letters' size without the margin they are drawn with, turned like the text (mm) */
+function lithoTextSize(t: LithoText): { w: number; h: number } | null {
+  const s = textSizes.get(rasterKey(t));
+  if (!s) return null;
+  const w = Math.max(1, s.wMm - 2.4), h = Math.max(1, s.hMm - 2.4);
+  const c = Math.abs(Math.cos((t.rotation * Math.PI) / 180)), si = Math.abs(Math.sin((t.rotation * Math.PI) / 180));
+  return { w: c * w + si * h, h: si * w + c * h };
+}
+
+/** width a text can fill: one copy's share of the shade, or a picture less its divider or frame */
+function lithoTextRoom(t: LithoText, s: LithoTextSpace): number {
+  const edge = t.back === 'none' ? 0 : t.edge;
+  if (!s.lamp) return s.W - 2 * Math.max(params.lithoBorder, 1) - 2 * edge;
+  if (t.place === 'pics') return s.W / Math.max(1, s.panels) - params.lampDivider - 2 * edge;
+  return s.W / Math.max(1, Math.round(t.repeat)) - 2 * edge;
+}
+
+function fitLithoText(t: LithoText): { size: number; spacing: number } | null {
+  const s = lithoSpace, b = lithoTextSize(t);
+  if (!s || !b) return null;
+  // round the shade, a space is left between the end and the next start
+  const wrap = s.lamp && t.place === 'wrap';
+  const byWidth = wrap ? lithoTextRoom(t, s) / (b.w + 0.7 * t.size) : (0.94 * lithoTextRoom(t, s)) / b.w;
+  const byHeight = (0.9 * (s.H - 2 * Math.max(lampRim(params), 1))) / b.h;
+  const k = Math.min(byWidth, byHeight);
+  return { size: Math.max(1, Math.floor(t.size * k * 10) / 10), spacing: Math.round(t.spacing * k * 100) / 100 };
+}
+
+/** the last result lit from behind, with the pictures' numbers and a box round each text */
+function drawLithoLayout() {
+  const cv = $<HTMLCanvasElement>('lithoTextCv'), s = lithoSpace;
+  const on = params.mode === 'lithophane' && s !== null && s.lamp === isLamp() && haveInputsFor();
+  cv.hidden = !on;
+  if (!on || !s) return;
+  const avail = Math.max(160, (cv.parentElement as HTMLElement).clientWidth || 300);
+  const k = (lithoK = Math.min(avail / s.W, 260 / s.H));
+  const w = Math.round(s.W * k), h = Math.round(s.H * k), dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr;
+  cv.height = h * dpr;
+  cv.style.width = `${w}px`;
+  cv.style.height = `${h}px`;
+  const c = cv.getContext('2d')!;
+  c.scale(dpr, dpr);
+  c.imageSmoothingQuality = 'high';
+  c.drawImage($<HTMLCanvasElement>('cvRelief'), 0, 0, w, h);
+  if (s.lamp) {
+    c.font = '600 10px system-ui, sans-serif';
+    c.textBaseline = 'top';
+    for (let i = 0; i < s.panels; i++) {
+      c.fillStyle = 'rgba(0,0,0,0.65)';
+      c.fillRect((i * w) / s.panels + 1, 1, i < 9 ? 11 : 17, 12);
+      c.fillStyle = '#fff';
+      c.fillText(String(i + 1), (i * w) / s.panels + 3.5, 2.5);
+    }
+  }
+  for (const t of params.lithoTexts) {
+    const b = lithoTextSize(t);
+    if (!b) continue;
+    const picked = t.id === lithoTextPanel.selected;
+    c.strokeStyle = picked ? '#e0b070' : 'rgba(110,170,255,0.8)';
+    c.lineWidth = picked ? 1.5 : 1;
+    c.setLineDash(picked ? [] : [4, 3]);
+    for (const p of lithoTextSpots(t, s)) {
+      const bw = Math.min(b.w, p.x1 - p.x0) + 2, bh = b.h + 2;
+      // a text over the seam shows at both ends
+      for (const dx of s.lamp && t.place === 'wrap' ? [-s.W, 0, s.W] : [0]) c.strokeRect((p.cx + dx - bw / 2) * k, h - (p.cy + bh / 2) * k, bw * k, bh * k);
+    }
+  }
+  c.setLineDash([]);
+  if (lithoSnap.x || lithoSnap.y) {
+    c.strokeStyle = 'rgba(224,176,112,0.7)';
+    c.lineWidth = 1;
+    c.beginPath();
+    const t = params.lithoTexts.find((q) => q.id === lithoTextPanel.selected);
+    if (lithoSnap.x && t) for (const p of lithoTextSpots(t, s)) { c.moveTo(p.cx * k, 0); c.lineTo(p.cx * k, h); }
+    if (lithoSnap.y) { c.moveTo(0, h / 2); c.lineTo(w, h / 2); }
+    c.stroke();
+  }
+}
+
+/** the text under a point (mm from the bottom left): the picked one first, then the top one */
+function lithoTextAt(x: number, y: number): LithoText | null {
+  const s = lithoSpace;
+  if (!s) return null;
+  const order = [...params.lithoTexts].reverse().sort((a, b) => Number(b.id === lithoTextPanel.selected) - Number(a.id === lithoTextPanel.selected));
+  const slack = 5 / lithoK; // small letters are still easy to grab
+  for (const t of order) {
+    const b = lithoTextSize(t);
+    if (!b) continue;
+    for (const p of lithoTextSpots(t, s)) {
+      let dx = Math.abs(x - p.cx);
+      if (s.lamp && t.place === 'wrap') dx = Math.min(dx, s.W - dx);
+      if (dx <= b.w / 2 + slack && Math.abs(y - p.cy) <= b.h / 2 + slack) return t;
+    }
+  }
+  return null;
+}
+
+/** turns the lamp in the 3D view so the picked text faces you */
+function faceLithoText() {
+  const t = params.lithoTexts.find((q) => q.id === lithoTextPanel.selected);
+  if (!t || !isLamp()) return;
+  const s = lithoSpace?.lamp ? lithoSpace : { W: Math.PI * params.lampDiameter, H: params.lampHeight, lamp: true, panels: lampImgs.list.length, divider: params.lampDivider };
+  const spot = lithoTextSpots(t, s)[0];
+  if (spot) preview.face(spot.cx / s.W);
+}
+
+function updateLithoTextInfo() {
+  const tips: string[] = [], ts = params.lithoTexts, s = lithoSpace;
+  if (!ts.length) tips.push(isLamp() ? 'Add a name, date or saying: around the whole shade, or on the pictures you pick.' : 'Add a name, date or saying to the picture.');
+  for (const t of ts) {
+    const b = lithoTextSize(t), name = `“${t.text.trim().slice(0, 24)}”`;
+    if (!t.text.trim()) continue;
+    if (isLamp() && t.place === 'pics' && !t.pics.some((k) => k < lampImgs.list.length)) tips.push(`${name}: pick at least one picture for it.`);
+    if (t.size < 6) tips.push(`${name}: letters ${fmtLen(t.size)} high may print unclear. 6 mm (1/4") or more is safer.`);
+    if (!s || s.lamp !== isLamp() || !b) continue;
+    const room = lithoTextRoom(t, s);
+    if (b.w > room + 0.5) tips.push(`${name} is ${fmtLen(b.w)} long but has ${fmtLen(room)}, so its ends are cut off. Click Fit.`);
+    if (Math.abs(t.y) + b.h / 2 > s.H / 2 - Math.max(lampRim(params) * Number(s.lamp), 1)) tips.push(`${name} runs over the ${t.y > 0 ? 'top' : 'bottom'} edge${s.lamp && lampRim(params) ? ', which stays solid for the lamp hardware' : ''}. Move it ${t.y > 0 ? 'down' : 'up'} or make it smaller.`);
+  }
+  $('lithoTextInfo').textContent = tips.join('\n');
+}
+
+const lithoTextPanel: TextPanel<LithoText> = new TextPanel<LithoText>($('lithoTextList'), $('lithoTextEdit'), {
+  kind: lithoTextKind({
+    isLamp,
+    pictures: () => lampImgs.list,
+    start: () => {
+      // near the bottom, clear of the frame
+      const H = isLamp() ? params.lampHeight : lithoSpace && !lithoSpace.lamp ? lithoSpace.H : 80;
+      const size = Math.round(Math.min(14, Math.max(6, H * 0.1)));
+      return { size, y: -Math.round(H / 2 - Math.max(params.lithoBorder, isLamp() ? lampRim(params) : 0) - 1.4 * size) };
+    },
+    fit: fitLithoText,
+  }),
+  items: () => params.lithoTexts,
+  setItems: (t) => {
+    params.lithoTexts = t;
+  },
+  units: () => units,
+  changed: () => {
+    updateLithoTextInfo();
+    drawLithoLayout();
+    faceLithoText();
+    onParamsChanged();
+  },
+  picked: () => {
+    drawLithoLayout();
+    faceLithoText();
+  },
+});
+$('lithoTextAdd').addEventListener('click', () => lithoTextPanel.add());
+lithoTextPanel.render();
+{
+  const cv = $<HTMLCanvasElement>('lithoTextCv');
+  let drag: { x: number; y: number; t: LithoText } | null = null;
+  const place = (t: LithoText, x: number, y: number) => {
+    // round the shade there is no end: keep the number small
+    const W = lithoSpace?.W ?? 0;
+    if (lithoSpace?.lamp && t.place === 'wrap' && W) x = ((((x + W / 2) % W) + W) % W) - W / 2;
+    lithoTextPanel.move(t.id, Math.round(x * 100) / 100, Math.round(y * 100) / 100);
+    updateLithoTextInfo();
+    drawLithoLayout();
+    faceLithoText();
+    onParamsChanged();
+  };
+  cv.addEventListener('pointerdown', (e) => {
+    const r = cv.getBoundingClientRect();
+    const t = lithoTextAt((e.clientX - r.left) / lithoK, (r.bottom - e.clientY) / lithoK);
+    lithoTextPanel.select(t?.id ?? null);
+    drawLithoLayout();
+    if (!t) return;
+    drag = { x: e.clientX, y: e.clientY, t };
+    cv.setPointerCapture(e.pointerId);
+    cv.classList.add('dragging');
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag || (e.clientX === drag.x && e.clientY === drag.y)) return;
+    const x = drag.t.x + (e.clientX - drag.x) / lithoK, y = drag.t.y - (e.clientY - drag.y) / lithoK, snap = 5 / lithoK;
+    lithoSnap = { x: Math.abs(x) < snap, y: Math.abs(y) < snap };
+    place(drag.t, lithoSnap.x ? 0 : Math.round(x * 10) / 10, lithoSnap.y ? 0 : Math.round(y * 10) / 10);
+  });
+  const end = () => {
+    drag = null;
+    lithoSnap = { x: false, y: false };
+    cv.classList.remove('dragging');
+    drawLithoLayout();
+  };
+  cv.addEventListener('pointerup', end);
+  cv.addEventListener('pointercancel', end);
+  cv.addEventListener('keydown', (e) => {
+    const step = (units === 'in' ? MM_PER_IN / 16 : 1) * (e.shiftKey ? 10 : 1);
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    const t = params.lithoTexts.find((q) => q.id === lithoTextPanel.selected);
+    if (!d || !t) return;
+    e.preventDefault();
+    place(t, t.x + d[0], t.y + d[1]);
+  });
+  window.addEventListener('resize', drawLithoLayout);
+}
 
 let exportOp: GcodeOp = 'finishing';
 let setupWin: Window | null = null;
@@ -1504,6 +1730,7 @@ updatePresetModified();
 $('units').addEventListener('change', () => {
   units = ($('units') as HTMLSelectElement).value as Units;
   textPanel.render();
+  lithoTextPanel.render();
   syncInputs();
   persist();
 });
@@ -1641,8 +1868,10 @@ settingsFile.addEventListener('change', async () => {
     params = { ...DEFAULT_PARAMS, ...j.params };
     if (j.units === 'mm' || j.units === 'in') units = j.units;
     if (!Array.isArray(params.texts)) params.texts = [];
+    if (!Array.isArray(params.lithoTexts)) params.lithoTexts = [];
     syncInputs();
     textPanel.render();
+    lithoTextPanel.render();
     onParamsChanged();
     status(`Settings loaded from ${f.name}.`);
   } catch (e) {
