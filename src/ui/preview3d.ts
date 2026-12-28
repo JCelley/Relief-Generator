@@ -386,12 +386,22 @@ export class ReliefPreview {
     const own = on && this.lampAxis;
     this.controls.autoRotate = on && !own;
     this.controls.autoRotateSpeed = Math.min(60, rpm);
-    if (!on) this.setPartAngle(0);
+    if (!on) this.setPartAngle(this.lampAxis ? this.rest : 0);
     this.requestRender();
   }
 
   private spin = { on: false, rpm: 10, frames: 0, t0: 0 };
   private lampAxis = false;
+  /** how a lamp shade stands when it is not spinning */
+  private rest = 0;
+
+  /** turns a standing lamp shade so the point this far round it (0..1, from the seam) faces you */
+  face(turn: number) {
+    this.rest = -turn * 2 * Math.PI;
+    if (this.spin.on || !this.lampAxis) return;
+    this.setPartAngle(this.rest);
+    this.requestRender();
+  }
 
   private setPartAngle(a: number) {
     if (this.lithoTop) this.lithoTop.rotation.y = a;

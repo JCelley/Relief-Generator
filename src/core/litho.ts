@@ -1,6 +1,8 @@
 import { Grid, mapGrid, normalizeRobust } from './grid';
 import { toMachiningGrid, MachGrid } from './resample';
 import { minLithoRadius, type ReliefParams } from './params';
+import { applyLithoTexts } from './lithoText';
+import type { TextField } from './text';
 import { SHADE_GROOVE, wantsKit } from './lampKit';
 import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, mergeMeshes, upsideDown } from './mesh';
 
@@ -11,9 +13,10 @@ import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, m
  * brightness / contrast adjustments are applied.
  *
  * Lamp shade: `luminance` is the strip of all pictures side by side (`panels` of them), the width
- * is the inside circumference, and solid dividers separate the pictures.
+ * is the inside circumference, and solid dividers separate the pictures. Texts go on last, over
+ * frame and dividers.
  */
-export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): MachGrid {
+export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, texts?: Map<string, TextField>): MachGrid {
   const lamp = p.lithoShape === 'lamp';
   const L = normalizeRobust(luminance, 0.005, 0.995);
   const g = Math.max(0.05, p.lithoGamma);
@@ -34,10 +37,13 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): Ma
   });
   const X = (i: number) => (i === m.nx - 1 ? m.widthMm : i * m.dx);
   const Y = (j: number) => (j === m.ny - 1 ? m.heightMm : j * m.dy);
+  const setTexts = (solid: (x: number, y: number, strip: boolean) => boolean) => {
+    if (p.lithoTexts?.length && texts) applyLithoTexts(m, p.lithoTexts, texts, { tMin, tMax, lamp, panels, divider: p.lampDivider, solid });
+  };
   if (lamp) {
     // solid bands top and bottom, dividers between the pictures (the seam is one of them)
     // the band must hold the lip, the fitter's spokes, or the rims of the snap-on base and lid
-    const band = Math.max(p.lithoBorder, p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || wantsKit(p) ? 4 : 0);
+    const band = Math.max(p.lithoBorder, lampRim(p));
     const n = Math.max(1, panels);
     const pw = m.widthMm / n;
     for (let j = 0; j < m.ny; j++)
@@ -46,6 +52,8 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): Ma
         const dPanel = Math.abs(x - Math.round(x / pw) * pw);
         if (y < band || y > m.heightMm - band || (p.lampDivider > 0 && dPanel < p.lampDivider / 2)) m.z[j * m.nx + i] = tMax;
       }
+    const rim = Math.max(lampRim(p), Math.min(1, p.lithoBorder));
+    setTexts((_, y) => y < rim || y > m.heightMm - rim);
   } else {
     // solid frame following the outline (stiffens the plate, clean edge) and a ring round the hole
     const f = lithoOutline(p, m.widthMm, m.heightMm);
@@ -58,6 +66,8 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): Ma
         const inRing = hole && Math.hypot(x - hole.x, y - hole.y) < hole.r + hole.ring;
         if (inFrame || inRing) m.z[j * m.nx + i] = tMax;
       }
+    const rim = Math.min(1, p.lithoBorder);
+    setTexts((x, y, strip) => distance(f.shape, x, y) > -(strip ? p.lithoBorder : rim) || Boolean(hole && Math.hypot(x - hole.x, y - hole.y) < hole.r + hole.ring));
   }
   let zMin = Infinity, zMax = -Infinity;
   for (const v of m.z) {
@@ -66,6 +76,9 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0): Ma
   }
   return { ...m, zMin, zMax };
 }
+
+/** height of the shade's rims that must stay solid for its hardware (mm) */
+export const lampRim = (p: ReliefParams) => (p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || wantsKit(p) ? 4 : 0);
 
 export function lithoRange(p: ReliefParams): { tMin: number; tMax: number } {
   const tMin = Math.max(0.1, Math.min(p.lithoMin, p.lithoMax - 0.1));

@@ -91,11 +91,11 @@ function machFor(p: ReliefParams): { mach: MachGrid; ms: number; iterations?: nu
     const mach = isLamp(p)
       ? (() => {
           if (!lamp) throw new Error('add pictures for the lamp shade');
-          return lithophaneGrid(lamp.raw.luminance, p, lamp.panels);
+          return lithophaneGrid(lamp.raw.luminance, p, lamp.panels, textFields);
         })()
       : (() => {
           if (!photo) throw new Error('no photo loaded');
-          return lithophaneGrid(photo.raw.luminance, p);
+          return lithophaneGrid(photo.raw.luminance, p, 0, textFields);
         })();
     last = { key, mach };
     return { mach, ms: performance.now() - t0 };

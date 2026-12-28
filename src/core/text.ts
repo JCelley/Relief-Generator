@@ -17,7 +17,8 @@ export const TEXT_STYLES: [TextStyle, string][] = [
   ['engrave', 'Carved in, flat bottom'],
 ];
 
-export interface TextItem {
+/** what every text has: its letters and where they go */
+export interface TextBase {
   id: number;
   text: string;
   /** font family (see ui/fonts) */
@@ -33,6 +34,10 @@ export interface TextItem {
   /** centre of the text relative to the middle of the stock (mm, + = right / up) */
   x: number;
   y: number;
+}
+
+/** a text on a CNC relief */
+export interface TextItem extends TextBase {
   style: TextStyle;
   /** raised height above the base, or depth carved into the surface (mm) */
   height: number;
@@ -41,7 +46,7 @@ export interface TextItem {
 export const isCarved = (s: TextStyle) => s === 'vcarve' || s === 'engrave';
 
 /** the settings the drawn letters depend on (position, rotation, style and height do not) */
-export const rasterKey = (t: TextItem) => JSON.stringify([t.text, t.font, t.size, t.spacing, t.arc]);
+export const rasterKey = (t: TextBase) => JSON.stringify([t.text, t.font, t.size, t.spacing, t.arc]);
 
 /** a drawn text item: coverage 0..1, row 0 at the top, centred on the item's position */
 export interface TextMask {
