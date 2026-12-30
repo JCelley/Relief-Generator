@@ -4,6 +4,8 @@ import { baseNums, select, type Num, type TextKind } from './textPanel';
 
 export interface LithoTextDeps {
   isLamp: () => boolean;
+  /** the lamp has a lid that can carry text */
+  hasLid: () => boolean;
   /** thumbnails of the lamp's pictures */
   pictures: () => { name: string; thumb: string }[];
   /** height and position of a new text */
@@ -18,6 +20,7 @@ const NUMS = {
   wrap: baseNums('the unrolled shade', VIEW, SIZE),
   pics: baseNums('each picture', VIEW, SIZE),
   flat: baseNums('the picture', VIEW, SIZE),
+  lid: baseNums('the lid', VIEW, SIZE),
 };
 
 export const lithoTextKind = (d: LithoTextDeps): TextKind<LithoText> => ({
@@ -27,8 +30,8 @@ export const lithoTextKind = (d: LithoTextDeps): TextKind<LithoText> => ({
     if (d.isLamp()) {
       row(
         'Place',
-        select([['wrap', 'Around the whole shade'], ['pics', 'On the pictures I pick']], t.place, (v) => panel.update({ place: v as LithoText['place'], x: 0 }, false, true)),
-        'Around the whole shade: one line that runs round the lamp, over the dividers and the seam. On the pictures I pick: the same text on each picture you select, cut off at the picture\'s edges.',
+        select([['wrap', 'Around the whole shade'], ['pics', 'On the pictures I pick'], ...(d.hasLid() || t.place === 'lid' ? [['lid', 'On the lid'] as [string, string]] : [])], t.place, (v) => panel.update({ place: v as LithoText['place'], x: 0, ...(v === 'lid' || t.place === 'lid' ? { y: 0 } : {}) }, false, true)),
+        'Around the whole shade: one line that runs round the lamp, over the dividers and the seam. On the pictures I pick: the same text on each picture you select, cut off at the picture\'s edges. On the lid: needs Lid set to Picture or text.',
       );
       if (t.place === 'pics')
         row('Pictures', picturePicker(d.pictures(), t, (pics) => panel.update({ pics }, false, true)), 'Click the pictures that get this text. They keep it when you change their order.');

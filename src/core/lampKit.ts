@@ -1,7 +1,9 @@
 import type { CrossSection, Manifold, ManifoldToplevel, SimplePolygon } from 'manifold-3d';
 import type { Mesh } from './mesh';
-import type { ReliefParams } from './params';
+import type { LidStyle, ReliefParams } from './params';
 import { lithoRange } from './litho';
+import { isPolygon, lampShape } from './lampShape';
+import { lidOpenings, lidPictureR, lidVentR } from './lampLid';
 
 /**
  * Snap-together base and lid for a lithophane lamp shade, sized from the shade and lit by an LED
@@ -41,7 +43,14 @@ export const KIT_GRIP = 4;
 /** thinnest shade edge that still has a wall behind the groove */
 export const KIT_MIN_WALL = 2;
 
-const GAP = 0.35; // each side of the shade
+/** clearance each side of the shade, and how far the snaps of base and lid reach into the 0.8 mm groove */
+const CLIP = {
+  loose: { gap: 0.35, base: 0.4, lid: 0.55 },
+  // the bumps fill the groove, so nothing rattles
+  snug: { gap: 0.25, base: 0.7, lid: 0.8 },
+  // and press against its bottom
+  tight: { gap: 0.2, base: 0.9, lid: 0.95 },
+} as const;
 const PUCK_GAP = 0.15;
 const SQUEEZE = 0.3; // arm pads press this far into the puck's side
 const HOOK = 0.6; // and hook over its rim by this much more
@@ -49,8 +58,9 @@ const SLOT = 1.6; // slot behind each arm
 const FINGER_T = 1.2;
 const FINGER_PIT = 14.2; // depth of the pit a base finger stands in: sets its springiness
 const RING_T = 2.6;
-const LID_H = 16;
+export const LID_H = 16;
 const LID_PLATE = 4;
+const MIN_TOP = 60;
 const CORD_W = 3.4;
 const SEGS = 192;
 
@@ -84,13 +94,33 @@ const SCREW_R = 20.5;
 const TUBE_R = 21.9;
 const SPIN_MIN_PUCK = 52; // the screws sit under the puck, inside its spring arms
 
+/** one end of the shade and the part that clicks onto it; radii of a many-sided one run to the middle of a side */
+export interface KitEnd {
+  /** the shade's inside and outside radius there */
+  ri: number;
+  ro: number;
+  /** outside radius of the part, and of its slim rim round the shade */
+  r: number;
+  rimR: number;
+  ringR: number;
+  fingerW: number;
+  snaps: number;
+  /** how far its snaps reach into the groove */
+  reach: number;
+}
+
 export interface KitDims {
   /** the base has a bearing: the shade and lid turn by hand */
   spin: boolean;
   bearing: ReliefParams['lampBearing'];
-  /** shade inside / outside radius and height */
-  ri: number;
-  ro: number;
+  /** many-sided shade: its number of sides (0 = round) */
+  sides: number;
+  /** clearance each side of the shade */
+  gap: number;
+  /** bottom of the shade, for the base */
+  bottom: KitEnd;
+  /** its top, for the lid; null = closed (a dome) */
+  top: KitEnd | null;
   shadeH: number;
   puckR: number;
   puckH: number;
@@ -98,17 +128,8 @@ export interface KitDims {
   floor: number;
   deck: number;
   baseTop: number;
-  /** outside radius of base and lid, and of the slim rim round the shade */
-  r: number;
-  rimR: number;
-  ringR: number;
   armT: number;
-  fingerW: number;
-  baseSnaps: number;
-  lidSnaps: number;
-  /** how far each part's snaps reach into the groove */
-  baseReach: number;
-  lidReach: number;
+  lidStyle: LidStyle;
   /** height of the whole lamp on the table */
   total: number;
 }
@@ -117,34 +138,37 @@ const armThickness = (puckR: number, deck: number) =>
   Math.min(2.4, Math.max(1.2, 1.8 * (puckR / 29.76) * Math.cbrt(13 / deck)));
 
 export const wantsKit = (p: ReliefParams) => p.mode === 'lithophane' && p.lithoShape === 'lamp' && (p.lampFitter === 'snap' || p.lampFitter === 'spin');
-export const isSpinKit = (p: ReliefParams) => wantsKit(p) && p.lampFitter === 'spin';
+export const isSpinKit = (p: ReliefParams) => wantsKit(p) && p.lampFitter === 'spin' && !isPolygon(p);
 
 export function kitDims(p: ReliefParams): KitDims {
-  const ri = p.lampDiameter / 2;
-  const ro = ri + lithoRange(p).tMax;
+  const s = lampShape(p), t = lithoRange(p).tMax, clip = CLIP[p.lampClip] ?? CLIP.snug, sides = s.sides;
+  const end = (ri: number, lid: boolean): KitEnd => {
+    const ro = ri + t, side = sides ? 2 * ri * Math.tan(Math.PI / sides) : 0;
+    // round: multiples of 4 keep the base's fingers clear of the cord channel and the air path
+    const snaps = sides
+      ? sides * (sides < (lid ? 6 : 4) ? 2 : 1)
+      : lid ? Math.min(12, Math.max(6, 2 * Math.round((Math.PI * ri) / 66))) : ri >= 95 ? 8 : 4;
+    return {
+      ri, ro, r: ro + 7.5, rimR: ro + clip.gap + 3.4, ringR: ri - clip.gap, snaps,
+      // flat finger faces must clear the round inside wall at their corners
+      fingerW: sides ? Math.min(12, 0.4 * side) : Math.min(12, 2 * Math.sqrt(0.3 * (2 * ri - 0.7))),
+      // the lid carries the whole lamp when it is picked up by the top
+      reach: lid ? clip.lid : clip.base,
+    };
+  };
   const puckR = p.puckDiameter / 2, puckH = p.puckHeight;
   // the lit face ends up 0.11 mm above the deck; a thin puck gets a thicker floor instead of a
   // lower base, so the fingers keep their length
-  const spin = p.lampFitter === 'spin';
+  const spin = isSpinKit(p);
   const floor = spin ? TRAY0 + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
   const deck = floor + puckH - 0.11;
   return {
-    spin, bearing: p.lampBearing, ri, ro, puckR, puckH, floor, deck,
-    shadeH: p.lampHeight,
+    spin, bearing: p.lampBearing, puckR, puckH, floor, deck,
+    sides, gap: clip.gap, bottom: end(s.rb, false), top: s.dome ? null : end(s.rt, true),
+    shadeH: p.lampHeight, lidStyle: p.lampLid,
     baseTop: deck + KIT_GRIP,
-    r: ro + 7.5,
-    rimR: ro + GAP + 3.4,
-    ringR: ri - GAP,
     armT: armThickness(puckR, spin ? deck - TRAY0 : deck),
-    // flat finger faces must clear the round inside wall at their corners
-    fingerW: Math.min(12, 2 * Math.sqrt(0.3 * (2 * ri - 0.7))),
-    // multiples of 4 keep the base's fingers clear of the cord channel and the air path
-    baseSnaps: ri >= 95 ? 8 : 4,
-    lidSnaps: Math.min(12, Math.max(6, 2 * Math.round((Math.PI * ri) / 66))),
-    baseReach: 0.4,
-    // the lid carries the whole lamp when it is picked up by the top
-    lidReach: 0.55,
-    total: deck + p.lampHeight + LID_H - KIT_GRIP,
+    total: deck + p.lampHeight + (s.dome ? t : LID_H - KIT_GRIP),
   };
 }
 
@@ -163,13 +187,13 @@ export interface KitIssue {
   title: string;
   text: string;
   /** the setting at fault and the smallest value that works */
-  key: 'lampDiameter' | 'lithoMax' | 'puckDiameter';
+  key: 'lampDiameter' | 'lampTopDiameter' | 'lithoMax' | 'puckDiameter';
   value: number;
 }
 
 /** what stops a base and lid from being made with these settings, or null */
 export function kitIssue(p: ReliefParams, len: (mm: number) => string = (mm) => `${mm} mm`): KitIssue | null {
-  const spin = p.lampFitter === 'spin';
+  const spin = isSpinKit(p);
   if (spin && p.puckDiameter < SPIN_MIN_PUCK)
     return {
       title: 'Puck light too small for the spinning base',
@@ -184,6 +208,14 @@ export function kitIssue(p: ReliefParams, len: (mm: number) => string = (mm) => 
       text: `A ${len(p.puckDiameter)} puck light${spin ? ' on a spinning base' : ''} needs a lamp diameter of at least ${len(min)}. Yours is ${len(p.lampDiameter)}, so the base and lid can't be made.`,
       key: 'lampDiameter',
       value: min,
+    };
+  const s = lampShape(p);
+  if (!s.dome && !s.straight && 2 * s.rt < MIN_TOP)
+    return {
+      title: 'Shade too narrow at the top for the lid',
+      text: `The lid needs a top diameter of at least ${len(MIN_TOP)}. Yours is ${len(2 * s.rt)}.`,
+      key: 'lampTopDiameter',
+      value: MIN_TOP,
     };
   if (lithoRange(p).tMax < KIT_MIN_WALL)
     return {
@@ -221,7 +253,8 @@ function arc(a: Pt, b: Pt, rad: number, ccw: boolean, n = 12): Pt[] {
 export interface LampKit {
   /** snap-on: the base; spinning: the turntable the shade clicks into */
   base: Mesh;
-  lid: Mesh;
+  /** none on a dome; a lithophane lid still needs its picture plate (joinLid) */
+  lid: Mesh | null;
   puck: Mesh;
   lens: Mesh;
   /** the parts of a spinning base that stand still; `fit` = the bearing's seats alone, to test print */
@@ -239,6 +272,10 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
   };
   const poly = (pts: Pt[]) => k(CS.nonZero([pts as SimplePolygon]));
   const circle = (r: number) => k(CS.circle(r, SEGS));
+  // parts that follow a many-sided shade have its sides, with a corner at +y where the cord comes out
+  const N = d.sides, cos = N ? Math.cos(Math.PI / N) : 1;
+  const like = (r: number) => (N ? k(k(CS.circle(r / cos, N)).rotate(90)) : circle(r));
+  const turnedLike = (pts: Pt[]) => (N ? k(k(poly(pts.map(([r, z]): Pt => [r / cos, z])).revolve(N)).rotate(0, 0, 90)) : turned(pts));
   const ringOf = (a: number, b: number) => k(circle(a).subtract(circle(b)));
   const rect = (w: number, h: number, x: number, y: number) => poly([[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]]);
   /** prism from z0 to z1 */
@@ -258,33 +295,36 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
    * Spring finger rooted at zRoot with its tip at zTip (either way up). The bump sits 2.2 mm from
    * the tip, level with the shade's groove, and its leading slope starts `lead` from the tip; everything is placed from the shade's inside wall.
    */
-  const finger = (zRoot: number, zTip: number, w: number, reach: number, lead: number, deg: number) => {
+  const finger = (e: KitEnd, zRoot: number, zTip: number, lead: number, at: Snap) => {
+    const { fingerW: w, reach, ri } = e, deg = 0;
     const up = zTip > zRoot ? 1 : -1;
-    const f = d.ri - 0.5; // front face
+    const f = ri - 0.5; // front face
     const b = f - FINGER_T;
     const t = (v: number) => zTip - up * v;
     const stem = blade([[b - 0.6, zRoot - up * 0.8], [b - 0.6, zRoot], [b, zRoot + up * 0.8], [b, zTip], [f - 0.4, zTip], [f, t(0.5)], [f, zRoot + up * 0.8], [f + 0.6, zRoot], [f + 0.6, zRoot - up * 0.8]], w, deg);
-    const bump = blade([[f - 0.4, t(lead)], [f, t(lead)], [d.ri + reach, t(2.05)], [d.ri + reach, t(2.35)], [f, t(3.7)], [f - 0.4, t(3.7)]], w / 2, deg);
-    return k(stem.add(bump));
+    const bump = blade([[f - 0.4, t(lead)], [f, t(lead)], [ri + reach, t(2.05)], [ri + reach, t(2.35)], [f, t(3.7)], [f - 0.4, t(3.7)]], w / 2, deg);
+    return at(k(stem.add(bump)));
   };
-  const pit = (w: number, z0: number, z1: number, deg: number) => k(prism(rect(4.25, w + 1.8, d.ri - 1.575, 0), z0, z1).rotate(0, 0, deg));
+  const pit = (e: KitEnd, z0: number, z1: number, at: Snap) => at(prism(rect(4.25, e.fingerW + 1.8, e.ri - 1.575, 0), z0, z1));
 
-  const out = d.r + 5; // past the outside
+  const B0 = d.bottom;
+  const out = (B0.r + 5) / cos; // past the outside
   const over = 1; // cuts run this far past open faces
-  const seat = ringOf(d.ro + GAP, d.ringR);
-  const well = circle(d.ringR - RING_T);
-  const inner = d.ri - 5.7; // cuts through the deck stay inside the finger pits
+  const seatOf = (e: KitEnd) => k(like(e.ro + d.gap).subtract(like(e.ringR)));
+  const wellOf = (e: KitEnd) => like(e.ringR - RING_T);
+  const seat = seatOf(B0), well = wellOf(B0);
+  const inner = B0.ri - 5.7; // cuts through the deck stay inside the finger pits
 
   // ---- base ------------------------------------------------------------------------------------
   // z of the turntable or the base: from its own underside; the puck's holder likewise
   const lift = d.spin ? TURN0 : 0;
   const T = d.baseTop - lift, seatZ = d.deck - lift;
   const grip = d.spin ? 12 : 4.5; // height of the upright band at the bottom
-  const a: Pt = [d.r - 1.5, grip + 1.5], b: Pt = [d.rimR, seatZ - 1];
+  const a: Pt = [B0.r - 1.5, grip + 1.5], b: Pt = [B0.rimR, seatZ - 1];
   const hollow = Math.max(9, 1.4 * Math.hypot(a[0] - b[0], a[1] - b[1]));
-  const baseBody = turned([
-    [0, 0], [d.r - 0.6, 0], [d.r, 0.6], [d.r, grip], ...arc([d.r, grip], a, 1.5, true), a, ...arc(a, b, hollow, false), b,
-    [d.rimR, T - 1.2], ...arc([d.rimR, T - 1.2], [d.rimR - 1.2, T], 1.2, true), [d.rimR - 1.2, T], [0, T],
+  const baseBody = turnedLike([
+    [0, 0], [B0.r - 0.6, 0], [B0.r, 0.6], [B0.r, grip], ...arc([B0.r, grip], a, 1.5, true), a, ...arc(a, b, hollow, false), b,
+    [B0.rimR, T - 1.2], ...arc([B0.rimR, T - 1.2], [B0.rimR - 1.2, T], 1.2, true), [B0.rimR - 1.2, T], [0, T],
   ]);
   const trayR = inner - TRAY_GAP;
   const holderR = d.spin ? trayR - 1.5 : inner; // the puck's cut-outs stay inside this
@@ -306,10 +346,17 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     [outR, floor + 0.5], [outR, topP + 2.5], [pr + 0.6, topP + 2.5], [pr - SQUEEZE - HOOK, topP + 1], [pr - SQUEEZE - HOOK, topP - 0.1 + HOOK],
     [pr - SQUEEZE, topP - 0.1], [pr - SQUEEZE, floor + 1.1], [inR + 0.15, floor + 0.5],
   ];
-  const baseDeg = (i: number) => 90 + ((i + 0.5) * 360) / d.baseSnaps;
+  type Snap = (m: Manifold) => Manifold;
+  /** where snap i of an end goes: spread evenly, or one or two to a side */
+  const snapAt = (e: KitEnd, i: number, from: number): Snap => {
+    if (!N) return (m) => k(m.rotate(0, 0, from + ((i + 0.5) * 360) / e.snaps));
+    const two = e.snaps > N, w = 2 * e.ri * Math.tan(Math.PI / N);
+    const deg = 90 + ((i % N) + 0.5) * (360 / N), shift = two ? (i < N ? -w / 4 : w / 4) : 0;
+    return (m) => k(k(m.translate(0, shift, 0)).rotate(0, 0, deg));
+  };
   const pitZ = T - FINGER_PIT;
   const hooks = around(4, (i) => blade(hook, 5, 61 + 90 * i));
-  const baseFingers = around(d.baseSnaps, (i) => finger(pitZ, T, d.fingerW, d.baseReach, 0.7, baseDeg(i)));
+  const baseFingers = around(B0.snaps, (i) => finger(B0, pitZ, T, 0.7, snapAt(B0, i, 90)));
   /** cut-outs that hold the puck, its cord and the arms, in a holder with its top at `top` */
   const puckCuts = (top: number) => [
     prism(circle(inR), floor, top),
@@ -321,7 +368,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
   const shadeCuts = [
     prism(seat, seatZ, T + over),
     prism(well, seatZ, T + over),
-    ...around(d.baseSnaps, (i) => pit(d.fingerW, pitZ, T + over, baseDeg(i))),
+    ...around(B0.snaps, (i) => pit(B0, pitZ, T + over, snapAt(B0, i, 90))),
   ];
   const cordRelief = rect(7, relief1 - relief0, 0, (relief0 + relief1) / 2);
 
@@ -333,7 +380,10 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
       [
         ...shadeCuts,
         ...puckCuts(T),
-        prism(rect(2 * out, 10, 0, 0), -over, 2.2), // air path under the base
+        // air path under the base; under two corners of a many-sided one, clear of the fingers
+        ...(N
+          ? [-1, 1].map((s) => k(prism(rect(out, 10, out / 2, 0), -over, 2.2).rotate(0, 0, 90 + (s * 360 * Math.max(1, Math.round(N / 4))) / N)))
+          : [prism(rect(2 * out, 10, 0, 0), -over, 2.2)]),
         prism(rect(CORD_W, out, 0, out / 2), floor, T + over),
         prism(cordRelief, floor, T),
       ],
@@ -343,14 +393,14 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     // turntable: pocket for the bearing below, tray well above, flutes to push it by
     const skate = d.bearing === '608', { pocket: POCKET_R, web: WEB_R } = RACE[d.bearing];
     const c0 = CONE0 - TURN0, web = WEB1 - TURN0;
-    const flutes = Math.round((2 * Math.PI * d.r) / 9);
+    const flutes = Math.round((2 * Math.PI * B0.r) / 9);
     base = make(
       baseBody,
       [
         ...shadeCuts,
         prism(circle(inner), web, T + over),
         turned([[0, -over], [POCKET_R + 0.6 + over, -over], [POCKET_R, 0.6], [POCKET_R, c0], [WEB_R, c0 + POCKET_R - WEB_R], [WEB_R, web + over], [0, web + over]]),
-        ...around(flutes, (i) => k(prism(k(circle(5).translate(d.r + 3.8, 0)), -over, T).rotate(0, 0, (360 * i) / flutes))),
+        ...around(flutes, (i) => k(prism(k(circle(5).translate(B0.r + 3.8, 0)), -over, T).rotate(0, 0, (360 * i) / flutes))),
       ],
       baseFingers,
     );
@@ -360,7 +410,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     const atScrews = (r: number, z0: number, z1: number) => around(BEARINGS[d.bearing].screws, (i) => k(prism(k(circle(r).translate(SCREW_R, 0)), z0, z1).rotate(0, 0, screwDeg(i))));
     // foot: a plate with a tube through the bearing; the shoulder lifts the inner ring only
     const atRollers = (f: () => Manifold) => around(3, (i) => k(k(f().translate(SKATE_R, 0, 0)).rotate(0, 0, 90 + 120 * i)));
-    const fr = d.r - 2, hubTop = skate ? TRAY0 : BEAR1 - 0.4;
+    const fr = B0.r - 2, hubTop = skate ? TRAY0 : BEAR1 - 0.4;
     const plate: Pt[] = [[0, 0], [fr - 0.6, 0], [fr, 0.6], [fr, FOOT - 1], [fr - 1, FOOT]];
     // skate: the hub is scooped out around the rollers, which sit on shouldered posts
     const footBody = skate
@@ -415,35 +465,36 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
   }
 
   // ---- lid -------------------------------------------------------------------------------------
-  const L = LID_H;
-  const lidBody = turned([
-    [0, 0], [d.rimR - 1.2, 0], ...arc([d.rimR - 1.2, 0], [d.rimR, 1.2], 1.2, true), [d.rimR, 1.2], [d.rimR, 1.5],
-    ...arc([d.rimR, 1.5], [d.r - 1.5, L - 4], 9, false), [d.r - 1.5, L - 4], ...arc([d.r - 1.5, L - 4], [d.r, L - 2.5], 1.5, true), [d.r, L - 2.5],
-    [d.r, L - 0.6], [d.r - 0.6, L], [0, L],
-  ]);
-  // sunburst of vents, as many as keep the webs between them printable
-  const v1 = d.ri - 11.5, v0 = v1 * 0.577;
-  const ray = slot(v0, v1, 4, 6);
-  const vents = Math.max(8, Math.round((2 * Math.PI * v0) / 9.4));
-  const lidPit = L - 2.4;
-  const lidDeg = (i: number) => ((i + 0.5) * 360) / d.lidSnaps;
-  const lid = make(
-    lidBody,
-    [
-      prism(seat, -over, KIT_GRIP),
-      prism(well, -over, L - LID_PLATE),
-      ...around(vents, (i) => k(prism(ray, 0, L + over).rotate(0, 0, (360 * i) / vents))),
-      ...around(d.lidSnaps, (i) => pit(d.fingerW, -over, lidPit, lidDeg(i))),
-    ],
-    around(d.lidSnaps, (i) => finger(lidPit, 0, d.fingerW, d.lidReach, 0.3, lidDeg(i))),
-  );
+  const L = LID_H, E = d.top;
+  let lid: Manifold | null = null;
+  if (E) {
+    const lidBody = turnedLike([
+      [0, 0], [E.rimR - 1.2, 0], ...arc([E.rimR - 1.2, 0], [E.rimR, 1.2], 1.2, true), [E.rimR, 1.2], [E.rimR, 1.5],
+      ...arc([E.rimR, 1.5], [E.r - 1.5, L - 4], 9, false), [E.r - 1.5, L - 4], ...arc([E.r - 1.5, L - 4], [E.r, L - 2.5], 1.5, true), [E.r, L - 2.5],
+      [E.r, L - 0.6], [E.r - 0.6, L], [0, L],
+    ]);
+    const litho = d.lidStyle === 'litho';
+    const holes = lidOpenings(d.lidStyle, litho ? lidVentR(E.ri) : E.ri - 8.5, N).map(poly);
+    if (litho) holes.push(like(lidPictureR(E.ri)));
+    const lidPit = L - 2.4;
+    lid = make(
+      lidBody,
+      [
+        prism(seatOf(E), -over, KIT_GRIP),
+        prism(wellOf(E), -over, L - LID_PLATE),
+        prism(k(CS.union(holes)), 0, L + over),
+        ...around(E.snaps, (i) => pit(E, -over, lidPit, snapAt(E, i, 0))),
+      ],
+      around(E.snaps, (i) => finger(E, lidPit, 0, 0.3, snapAt(E, i, 0))),
+    );
+  }
 
   // ---- the puck light, for the picture only ------------------------------------------------------
   const lensR = pr * 0.8;
   const puck = k(prism(circle(pr), 0, d.puckH).subtract(prism(circle(lensR), d.puckH - 0.4, d.puckH + over)));
   const lens = prism(circle(lensR - 0.05), d.puckH - 0.39, d.puckH - 0.1);
 
-  const res = { base: toMesh(base), lid: toMesh(lid), puck: toMesh(puck), lens: toMesh(lens), spin };
+  const res = { base: toMesh(base), lid: lid && toMesh(lid), puck: toMesh(puck), lens: toMesh(lens), spin };
   for (const o of bin) o.delete();
   return res;
 }
@@ -468,6 +519,14 @@ export function moved(m: Mesh, dz: number): Mesh {
   const pos = new Float32Array(m.pos);
   for (let i = 2; i < pos.length; i += 3) pos[i] += dz;
   return { ...m, pos };
+}
+
+/** sets the picture plate into a lithophane lid */
+export function joinLid(wasm: ManifoldToplevel, lid: Mesh, plate: Mesh): Mesh {
+  const [a, b] = [lid, plate].map((m) => new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: m.pos, triVerts: m.idx })));
+  const u = a.add(b), out = toMesh(u);
+  for (const o of [a, b, u]) o.delete();
+  return out;
 }
 
 /** heights of the parts on the assembled lamp, with the shade's bottom edge at 0 */

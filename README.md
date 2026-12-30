@@ -124,9 +124,26 @@ Set **Make** to **Lithophane (3D print)**. Instead of a carved shape, the tool m
 
 Letters of 6 mm or more print and read best with a 0.4 mm nozzle. The rims that hold the lamp hardware stay solid, so text can't weaken them.
 
+### Lamp shade shapes
+
+Two choices make the shape, and they mix freely (a hexagonal vase, a square taper, a 12-sided dome):
+
+| Setting | Choices |
+| --- | --- |
+| **Seen from above** | **Round**, or **Flat sides (polygon)** with 3 to 12 **Sides**. Each side shows one picture; with fewer pictures than sides they start over. |
+| **Seen from the side** | **Straight**. **Tapered (cone)**: set the bottom and top sizes, either one bigger. **Vase**: bottom, waist and top sizes, and the height of the waist. **Dome**: closed over the top, so it needs no lid. |
+
+Sizes are inside sizes; for flat sides they run straight across from the middle of a side. Text, base, lid, lip and ring fitter work on every shape, except that a dome has no lid or top fitter and a shade with flat sides can't have the spinning base. Shaped shades have a 5 mm upright rim at each open end for the hardware.
+
+Pictures are never squeezed: where the shade is narrower, less of their sides shows. On a **dome**, pictures side by side narrow to a point at the top, so keep faces low; or lay **One over the whole dome**, centred on the top.
+
+A round dome is nearly flat at the top and needs supports inside it. The **Pointed** top prints without them when it is tall enough. The app says how tall, and warns when a wall leans more than 45°.
+
+**Placing pictures:** click a picture (or **Adjust**) to see it on its panel. Drag it to move it, drag a corner to scale it; the scroll wheel, arrow keys and + / − work too. **Fill the panel**, **Whole picture** and **Centre** are one click, and **Empty space** sets what shows where the picture does not reach.
+
 ### Lamp shade
 
-Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder with ◀ ▶). They wrap all the way around a cylinder in that order, each one centre-cropped to an equal slice (π × diameter ÷ number of pictures). For a flip-book effect as it turns, use 6 or more frames of a scene that changes a little each time; frames from a short video work well. Settings: **Lamp diameter** (inside), **Lamp height**, **Divider** (solid strip between pictures), **Frame** (solid bands top and bottom) and **Lamp hardware**:
+Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder with ◀ ▶). They wrap all the way around a cylinder in that order, each one filling an equal slice (centred until you move it) (π × diameter ÷ number of pictures). For a flip-book effect as it turns, use 6 or more frames of a scene that changes a little each time; frames from a short video work well. Settings: **Lamp diameter** (inside), **Lamp height**, **Divider** (solid strip between pictures), **Frame** (solid bands top and bottom) and **Lamp hardware**:
 
 | Hardware | For | Notes |
 |---|---|---|
@@ -143,6 +160,8 @@ The base holds the puck light in a snap-in pocket with a cord channel at the bac
 - **Puck light Ø** and **Puck light height** start at 59.52 × 8.11 mm, measured on the 3DZWMAN light. For another puck light, type in its caliper measurements and the pocket, spring arms and base height follow. The cord channel takes cords up to about 3 mm.
 - The shade must be wide enough for the puck (79 mm inside for the 3DZWMAN) and Max thickness at least 2 mm; a red warning says so if not, with a button that sets the smallest size that works.
 - Print the base and lid in PETG with 3 walls and 15 % infill, no supports. Both STLs already lie the right way up. Print the shade in white PLA as usual.
+- **Clip fit** sets how firmly base and lid click in. **Snug** (the default) fills the groove so nothing rattles, **Tight** also presses outward, **Loose** is the fit of earlier versions. The shade is the same for all three: to tighten a lamp you already have, reprint only the base or lid.
+- **Lid** picks the pattern of the openings: sunburst, swirl, flower, round holes, honeycomb, stars or hearts. **Picture or text (lithophane)** makes the top a thin plate that glows, with small vents round it. Choose its picture under **Picture on the lid**; add words with **Text → Add text → Place: On the lid**.
 - **Lamp** in the 3D view shows the whole lamp assembled, pulled apart, or the shade alone.
 
 The base was printed and tested on a 127 mm lamp. The lid's snaps were made stronger after that print, and other sizes are scaled from it, so check the fit before a long print.
@@ -217,6 +236,9 @@ The core pipeline (`src/core/`) is pure TypeScript with no DOM, so it runs uncha
 | `src/core/step.ts` | STEP AP214 writer (surface body or closed solid) |
 | `src/core/mesh.ts` | Closed meshes: heightfield, outline-cut shapes, lamp shade, stand; binary STL |
 | `src/core/lithoText.ts` | Text on a lithophane: glowing or dark letters, around a lamp shade or on chosen pictures |
+| `src/core/lampShape.ts` | Shapes of a lamp shade: round or many-sided, straight, tapered, vase or dome |
+| `src/core/lampLid.ts` | Patterns of the lamp's lid, and the lid as a lithophane |
+| `src/ui/placeDialog.ts` | Moving and scaling a picture on its panel |
 | `src/core/lampKit.ts` | Snap-on lamp base and lid sized from the shade and puck light (solid modelling with `manifold-3d`) |
 | `src/core/litho.ts` | Lithophane thickness mapping, outlines (rounded, oval, heart, hanging hole) |
 | `src/core/cutter.ts` | Tool simulation (ball, tapered ball, V-bit, flat) |

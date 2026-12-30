@@ -99,8 +99,19 @@
               <button type="button" class="small" id="lampClear" title="Remove all the lamp pictures">Clear</button>
             </div>
             <div id="lampList" class="lamp-list"></div>
-            <div class="lamp-hint">They wrap around in this order, left to right as seen from outside. Use 6 or more frames of a scene that changes a little each time (frames from a video work well) to make an animation as it turns. Drop pictures here too.</div>
+            <div class="lamp-hint">They wrap around in this order, left to right as seen from outside. Click a picture to move or scale it. Use 6 or more frames of a scene that changes a little each time (frames from a video work well) to make an animation as it turns. Drop pictures here too.</div>
           </div>
+          <div id="lidBox" class="lamp" hidden>
+            <div class="lamp-head">
+              <span>Picture on the lid</span>
+              <label class="small-btn" title="Pick a picture for the top of the lid">Choose…<input type="file" id="lidFile" accept="image/*" hidden /></label>
+              <button type="button" class="small" id="lidAdjust" title="Move and scale the picture on the lid">Adjust</button>
+              <button type="button" class="small" id="lidClear" title="Take the picture off the lid">Remove</button>
+            </div>
+            <div id="lidThumb" class="lamp-list"></div>
+            <div class="lamp-hint">For words on the lid: <b>Text</b> below, <b>Add text</b>, then Place: <b>On the lid</b>. A lid can have a picture, text or both.</div>
+          </div>
+          <div id="lampTip" class="lamp-hint" hidden></div>
           <div id="lithoWarn" class="warn" hidden></div>
           <details id="lithoTips" class="tips" hidden>
             <summary>Printing tips</summary>
@@ -111,8 +122,10 @@
               <li><b>Light:</b> a white LED (about 300–600 lumens) a few centimetres behind it.</li>
               <li><b>Test first:</b> print the <b>Test strip</b> (10 grey steps, white to black, with your thickness settings) and hold it to your light. You should see 10 distinct steps. If the darkest few look the same, lower Max thickness; if the lightest few look the same or show pinholes, raise Min thickness.</li>
               <li><b>Too dark?</b> Lower max thickness or raise Brightness. <b>Washed-out highlights?</b> Raise min thickness.</li>
-              <li><b>Lamp shade:</b> print standing on its bottom edge, no supports, 100 % infill. Set the lamp diameter so it slips over your LED puck light (or use the bottom lip to rest on it). With a lamp fitter, use an LED bulb only: PLA softens at about 60 °C.</li>
-              <li><b>Snap-on base &amp; lid:</b> PETG, 3 walls, 15 % infill, no supports; both STLs already lie the right way up. PETG bends where PLA snaps, and stays firm next to a warm light. The shade has a small groove inside each end for them, so print the shade with this option on.</li>
+              <li><b>Lamp shade:</b> print standing on its bottom edge, 100 % infill, no supports (a round dome needs tree supports inside its top). Set the lamp diameter so it slips over your LED puck light (or use the bottom lip to rest on it). With a lamp fitter, use an LED bulb only: PLA softens at about 60 °C.</li>
+              <li><b>Snap-on base &amp; lid:</b> PETG (a picture lid: see below), 3 walls, 15 % infill, no supports; both STLs already lie the right way up. PETG bends where PLA snaps, and stays firm next to a warm light. The shade has a small groove inside each end for them, so print the shade with this option on.</li>
+              <li><b>Clips still loose or too hard to close?</b> Change Clip fit and reprint only the base or lid; the shade stays the same.</li>
+              <li><b>Picture lid:</b> print it in white PLA like the shade, 100 % infill in the top plate.</li>
               <li><b>Shapes with a hanging hole:</b> print flat on the bed (picture side up) or upright with a brim.</li>
             </ul>
           </details>

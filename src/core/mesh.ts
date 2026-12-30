@@ -1,4 +1,5 @@
 import type { MachGrid } from './resample';
+import { around as aroundLamp, type LampShape } from './lampShape';
 
 /** Maps a flat-part point (x, y in the picture plane, h = height above the back) to 3D. */
 export type PointMap = (x: number, y: number, h: number) => [number, number, number];
@@ -186,51 +187,114 @@ export function maskedMesh(g: MachGrid, f: (x: number, y: number) => number, map
 }
 
 /**
- * Closed lamp shade: the heightfield wrapped all the way around a vertical cylinder whose inside
- * radius is widthMm / 2π (x wraps around, the last grid column coincides with the first). The
- * picture is on the outside, upright (y → Z), base on the bed at Z = 0. Optional inward lip at
- * the bottom (width `lip`, thickness `lipT`) to sit on a puck light. `groove` is cut into the
- * inside wall at both ends, as [depth, distance from the end] points starting nearest the end.
+ * Lamp shade standing upright, centred on its axis, picture outside. The grid is the unrolled
+ * shade: its last column is the seam, the same place as column 0. The shade's surface is one band
+ * of rows from the bottom of the outside over the top and down the inside; a dome's rows close on
+ * the axis instead. `lip` = ledge at the bottom reaching `lip` mm inward; `groove` = [depth, distance
+ * from the end] of a groove inside both ends.
  */
-export function lampMesh(g: MachGrid, lip = 0, lipT = 2, groove: readonly (readonly [number, number])[] = []): Mesh {
+export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groove: readonly (readonly [number, number])[] = []): Mesh {
   const { nx, ny, z } = g;
-  const R = g.widthMm / (2 * Math.PI);
-  const Y = gridY(g);
-  const cols = nx - 1; // column nx−1 is the seam (same place as column 0)
-  const at = (i: number, r: number, y: number): [number, number, number] => {
-    const th = ((i % cols) * g.dx) / R;
-    return [r * Math.sin(th), -r * Math.cos(th), y];
-  };
+  const cols = nx - 1, Y = gridY(g);
+  const kz = g.heightMm / shape.S; // whole pixels round the height by a few hundredths
+  const S = shape.S, H = shape.H * kz;
+  const dirs = Array.from({ length: cols }, (_, i) => aroundLamp(shape.sides, (i * g.dx) / g.widthMm));
   const m = new MB();
+  /** a row of vertices round the shade, every `st` columns; st = 0: one point on the axis */
+  interface Row { st: number; v0: number }
+  const row = (st: number, f: (i: number) => [number, number, number]): Row => {
+    const v0 = m.h.length;
+    if (!st) {
+      const [, zz, h] = f(0);
+      m.vert([0, 0, zz], h);
+    } else
+      for (let i = 0; i < cols; i += st) {
+        const [r, zz, h] = f(i);
+        m.vert([dirs[i][0] * r, dirs[i][1] * r, zz], h);
+      }
+    return { st, v0 };
+  };
+  const V = (r: Row, i: number) => r.v0 + (r.st ? (i % cols) / r.st : 0);
+  const join = (a: Row, b: Row) => {
+    const step = Math.max(a.st, b.st);
+    for (let i = 0; i < cols; i += step) {
+      const e = i + step, mid = i + step / 2;
+      if (a.st === b.st) m.quad(V(a, i), V(a, e), V(b, e), V(b, i));
+      else if (!b.st) m.tri(V(a, i), V(a, e), V(b, 0));
+      else if (!a.st) m.tri(V(a, 0), V(b, e), V(b, i));
+      else if (a.st < b.st) {
+        for (let k = i; k < e; k += a.st) m.tri(V(a, k), V(a, k + a.st), V(b, k < mid ? i : e));
+        m.tri(V(a, mid), V(b, e), V(b, i));
+      } else {
+        for (let k = i; k < e; k += b.st) m.tri(V(a, k < mid ? i : e), V(b, k + b.st), V(b, k));
+        m.tri(V(a, i), V(a, e), V(b, mid));
+      }
+    }
+  };
+  // toward the top of a dome the columns crowd together: keep every 2nd, 4th, 8th…
+  let most = 1;
+  if (shape.dome) while ((cols / (shape.sides || 1)) % (2 * most) === 0 && cols / (2 * most) >= 12 && most < 64) most *= 2;
+  const stride = (r: number) => {
+    let st = 1;
+    while (2 * st <= most && (2 * st * r) / shape.R <= 1) st *= 2;
+    return st;
+  };
+
   // outer (picture) surface
-  const O = (i: number, j: number) => (i % cols) * ny + j;
-  for (let i = 0; i < cols; i++) for (let j = 0; j < ny; j++) m.vert(at(i, R + z[j * nx + i], Y(j)), z[j * nx + i]);
-  for (let i = 0; i < cols; i++)
-    for (let j = 0; j < ny - 1; j++) m.quad(O(i, j), O(i + 1, j), O(i + 1, j + 1), O(i, j + 1));
-  const topTris = m.idx.length / 3;
-  // rest of the cross-section, from the top of the inside wall down and out to the bottom edge
-  const H = g.heightMm;
-  const lipOn = lip > 0 && lipT < H;
-  const prof: [number, number][] = lipOn
-    ? [[R, H], [R, lipT], [R - lip, lipT], [R - lip, 0]]
-    : [
-        [R, H],
-        ...groove.map(([d, e]): [number, number] => [R + d, H - e]),
-        ...[...groove].reverse().map(([d, e]): [number, number] => [R + d, e]),
-        [R, 0],
-      ];
-  const np = prof.length;
-  const base = m.h.length;
-  for (let i = 0; i < cols; i++) for (const [r, y] of prof) m.vert(at(i, r, y));
-  const Q = (i: number, k: number) => base + (i % cols) * np + k;
-  for (let i = 0; i < cols; i++) {
-    // top rim: outer top → inner top
-    m.quad(O(i, ny - 1), O(i + 1, ny - 1), Q(i + 1, 0), Q(i, 0));
-    // inside wall (and lip) going down
-    for (let k = 0; k < np - 1; k++) m.quad(Q(i, k), Q(i + 1, k), Q(i + 1, k + 1), Q(i, k + 1));
-    // bottom: innermost point → outer bottom
-    m.quad(Q(i, np - 1), Q(i + 1, np - 1), O(i + 1, 0), O(i, 0));
+  let prev: Row | null = null;
+  const next = (r: Row) => {
+    if (prev) join(prev, r);
+    prev = r;
+    return r;
+  };
+  let first: Row | null = null;
+  for (let j = 0; j < ny; j++) {
+    const w = shape.at(Y(j) / kz);
+    let r: Row;
+    if (shape.dome && j === ny - 1) {
+      let t = 0;
+      for (let i = 0; i < cols; i++) t += z[(j - 1) * nx + i] / cols;
+      // where the slanted outside meets the axis
+      r = row(0, () => [0, H + t / Math.max(0.3, w.az), t]);
+    } else {
+      r = row(shape.dome ? stride(w.r) : 1, (i) => {
+        const t = z[j * nx + i];
+        return [w.r + t * w.ar, (w.z + t * w.az) * kz, t];
+      });
+    }
+    next(r);
+    first ??= r;
   }
+  const topTris = m.idx.length / 3;
+
+  // the inside, from the top down
+  const wall: [number, number][] = [];
+  if (!shape.straight) {
+    // a cone's inside is straight between its rims; curves get a point every 2 mm or so
+    const n = Math.max(8, Math.ceil(S / 2));
+    const c = Math.min(5, shape.H / 6);
+    const lo = c, hi = shape.dome ? S : S - c;
+    for (let k = 0; k <= n; k++) {
+      const w = shape.at(hi + ((lo - hi) * k) / n);
+      wall.push([w.r, w.z * kz]);
+    }
+  }
+  const rb = shape.rb, rt = shape.rt;
+  const lipOn = lip > 0 && lipT < H;
+  const prof: [number, number][] = [
+    ...(shape.dome ? [] : lipOn ? [[rt, H] as [number, number]] : [[rt, H] as [number, number], ...groove.map(([d, e]): [number, number] => [rt + d, H - e])]),
+    ...wall,
+    ...(lipOn
+      ? ([[rb, lipT], [rb - lip, lipT], [rb - lip, 0]] as [number, number][])
+      : [...[...groove].reverse().map(([d, e]): [number, number] => [rb + d, e]), [rb, 0] as [number, number]]),
+  ];
+  prof.forEach(([r, y], k) => {
+    const pole = shape.dome && k === 0;
+    const q = row(pole ? 0 : shape.dome ? stride(r) : 1, () => [r, y, -1]);
+    if (pole) prev = q; // the inside of a dome is a surface of its own up there
+    else next(q);
+  });
+  join(prev!, first!);
   const mesh = m.done(topTris);
   if (meshVolume(mesh) < 0) flip(mesh);
   return mesh;
@@ -308,7 +372,7 @@ export function meshVolume(m: Mesh): number {
   return v;
 }
 
-function flip(m: Mesh) {
+export function flip(m: Mesh) {
   for (let t = 0; t < m.idx.length; t += 3) {
     const b = m.idx[t + 1];
     m.idx[t + 1] = m.idx[t + 2];
@@ -356,8 +420,9 @@ export function meshToStl(m: Mesh): Uint8Array {
 }
 
 /** Every-other-row/column subsample of a grid (keeps the last row/column) for a lighter preview. */
-export function decimateGrid(g: MachGrid, maxPoints: number): MachGrid {
-  const s = Math.ceil(Math.sqrt((g.nx * g.ny) / maxPoints));
+export function decimateGrid(g: MachGrid, maxPoints: number, steps?: readonly number[]): MachGrid {
+  const want = Math.ceil(Math.sqrt((g.nx * g.ny) / maxPoints));
+  const s = steps ? (steps.find((k) => k >= want) ?? steps[steps.length - 1]) : want;
   if (s <= 1) return g;
   const pick = (n: number) => {
     const out: number[] = [];
@@ -420,15 +485,18 @@ function box(c: [number, number, number][]): Mesh {
  * hole (harp spider washer, or the shade ring of an E14 / E27 socket) held by three spokes that
  * run into the shade's solid band. Separate overlapping shells; slicers merge them.
  */
-export function fitterMesh(R: number, hole: number, T = 3): Mesh {
+export function fitterMesh(R: number, hole: number, T = 3, sides = 0, flipped = false): Mesh {
   const rh = Math.max(1, hole / 2);
   const ro = Math.min(R - 2, rh + Math.max(6, hole * 0.2));
   let m = revolve([[rh, 0], [ro, 0], [ro, T], [rh, T]], 96);
   const w = 6;
-  for (let k = 0; k < 3; k++) {
-    // spokes on picture boundaries 0°, 120°, 240° (seen from above)
-    const a = (2 * Math.PI * k) / 3;
-    const u = [Math.sin(a), -Math.cos(a)], v = [Math.cos(a), Math.sin(a)];
+  // round: spokes on picture boundaries 0°, 120°, 240° (seen from above); many-sided: to the
+  // middle of evenly spread sides
+  let n = 3;
+  while (sides && sides % n) n++;
+  for (let k = 0; k < n; k++) {
+    const a = 2 * Math.PI * (sides ? ((k * sides) / n + 0.5) / sides : k / n), f = flipped ? -1 : 1;
+    const u = [Math.sin(a), -f * Math.cos(a)], v = [f * Math.cos(a), Math.sin(a)];
     const r0 = ro - 1, r1 = R + 0.4;
     const pt = (r: number, s: number, zz: number): [number, number, number] => [u[0] * r + v[0] * s, u[1] * r + v[1] * s, zz];
     m = mergeMeshes(m, box([pt(r0, -w / 2, 0), pt(r1, -w / 2, 0), pt(r1, w / 2, 0), pt(r0, w / 2, 0), pt(r0, -w / 2, T), pt(r1, -w / 2, T), pt(r1, w / 2, T), pt(r0, w / 2, T)]));

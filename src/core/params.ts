@@ -176,8 +176,26 @@ export interface ReliefParams {
   lithoCorner: number;
   /** hanging hole diameter at the top (mm), 0 = none (flat shapes) */
   lithoHole: number;
-  /** lamp shade: inside diameter (mm) */
+  /** lamp shade: round, or a polygon with a picture on every side */
+  lampCross: 'round' | 'polygon';
+  lampSides: number;
+  /** lamp shade seen from the side */
+  lampForm: 'straight' | 'cone' | 'vase' | 'dome';
+  /** lamp shade: inside diameter at the bottom (mm); across the flats of a polygon */
   lampDiameter: number;
+  /** cone and vase: inside diameter at the top (mm) */
+  lampTopDiameter: number;
+  /** vase: inside diameter of the waist (mm) and its height (% of the shade) */
+  lampWaist: number;
+  lampWaistAt: number;
+  /** dome: round top, or pointed (leans less, so it prints without supports when tall enough) */
+  lampDomeTop: 'round' | 'pointed';
+  /** dome: upright part below it (% of the height) */
+  lampDomeWall: number;
+  /** dome: pictures side by side round it, or one laid over the whole dome */
+  lampDomeMap: 'sides' | 'over';
+  /** what fills a panel where its picture does not reach */
+  lampFill: 'light' | 'dark';
   /** lamp shade: height (mm) */
   lampHeight: number;
   /** lamp shade: solid divider between pictures (mm), 0 = none */
@@ -188,6 +206,10 @@ export interface ReliefParams {
   lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring';
   /** spinning base: one 6810 ring, or three 608 skate bearings as rollers */
   lampBearing: '6810' | '608';
+  /** how tightly base and lid click into the shade */
+  lampClip: 'loose' | 'snug' | 'tight';
+  /** lid: pattern of its openings, or a lithophane picture / text with small vents round it */
+  lampLid: LidStyle;
   /** snap-on base: measured diameter and height of the puck light (mm) */
   puckDiameter: number;
   puckHeight: number;
@@ -197,6 +219,7 @@ export interface ReliefParams {
   lampFitterEnd: 'top' | 'bottom';
 }
 
+export type LidStyle = 'sunburst' | 'swirl' | 'flower' | 'holes' | 'honeycomb' | 'stars' | 'hearts' | 'litho';
 export type LithoShape = 'flat' | 'rounded' | 'oval' | 'heart' | 'curved' | 'lamp';
 
 /** Smallest radius that still leaves a gap between the two ends of a curved lithophane (~340° arc). */
@@ -300,12 +323,24 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lithoContrast: 1,
   lithoCorner: 10,
   lithoHole: 0,
+  lampCross: 'round',
+  lampSides: 6,
+  lampForm: 'straight',
   lampDiameter: 100,
+  lampTopDiameter: 65,
+  lampWaist: 60,
+  lampWaistAt: 55,
+  lampDomeTop: 'round',
+  lampDomeWall: 40,
+  lampDomeMap: 'sides',
+  lampFill: 'light',
   lampHeight: 120,
   lampDivider: 1.5,
   lampLip: 8,
   lampFitter: 'none',
   lampBearing: '6810',
+  lampClip: 'snug',
+  lampLid: 'sunburst',
   puckDiameter: 59.52,
   puckHeight: 8.11,
   lampHole: 40,

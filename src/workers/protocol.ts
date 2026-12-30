@@ -35,6 +35,8 @@ export type GcodeOp = 'roughing' | 'finishing' | 'detail' | 'cutout' | 'all';
 export type ComputeRequest =
   /** photo: the analysed photo (models: false = luminance only, enough for a lithophane); lamp: all lamp pictures side by side */
   | { type: 'inputs'; raw: RawInputs; slot: 'photo' | 'lamp'; models: boolean; panels?: number }
+  /** picture on a lithophane lid, or null for none */
+  | { type: 'lid'; lum: Grid | null }
   | { type: 'params'; id: number; params: ReliefParams; view: 'design' | 'cut' | 'reach'; toolpaths?: boolean }
   | { type: 'export'; id: number; params: ReliefParams; kind: ExportKind; name: string; units?: 'mm' | 'in'; op?: GcodeOp }
   /** drawn text items: keep these, add those (the letters only change when the wording, font, size, spacing or arc do) */
@@ -55,11 +57,23 @@ export interface PreviewPaths {
 
 /** a part shown with a lamp shade (snap-on base and lid, puck light), in the shade's coordinates */
 export interface PreviewPart {
-  name: 'base' | 'lid' | 'puck' | 'lens' | 'foot' | 'spacer' | 'tray' | 'bearing';
+  name: 'base' | 'lid' | 'puck' | 'lens' | 'foot' | 'spacer' | 'tray' | 'bearing' | 'lidPic';
   /** stands still while the shade turns (spinning base) */
   still?: boolean;
   pos: Float32Array;
   idx: Uint32Array;
+  /** picture plate of a lid: thickness at each point, thinnest and thickest */
+  h?: Float32Array;
+  range?: [number, number];
+}
+
+/** thickness map of a lithophane lid (`size` mm square), for placing text on it */
+export interface LidView {
+  z: Float32Array;
+  nx: number;
+  ny: number;
+  size: number;
+  range: [number, number];
 }
 
 /** lithophane mesh for the preview (decimated) */
@@ -96,7 +110,7 @@ export interface ReliefStats {
 
 export type ComputeResponse =
   | { type: 'prepared'; mask: Grid; depth: Grid }
-  | { type: 'relief'; id: number; z: Float32Array; nx: number; ny: number; stats: ReliefStats; left?: Float32Array; mesh?: PreviewMesh; paths?: PreviewPaths }
+  | { type: 'relief'; id: number; z: Float32Array; nx: number; ny: number; stats: ReliefStats; left?: Float32Array; mesh?: PreviewMesh; lid?: LidView; paths?: PreviewPaths }
   | { type: 'exported'; id: number; kind: ExportKind; bytes: Uint8Array; info: string }
   | { type: 'progress'; id: number; message: string }
   | { type: 'times'; id: number; ops: { name: string; sec: number }[]; total: number }

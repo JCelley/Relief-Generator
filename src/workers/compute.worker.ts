@@ -4,14 +4,16 @@ import { toMachiningGrid, MachGrid } from '../core/resample';
 import { fitSurface } from '../core/bspline';
 import { writeStep } from '../core/step';
 import { heightfieldMesh, meshToStl, standMesh, decimateGrid, placeOnBed, upsideDown, Mesh } from '../core/mesh';
-import { lithophaneGrid, lithoMesh, lithoRange } from '../core/litho';
-import { buildKit, kitDims, kitPlacement, kitProblem, moved, wantsKit } from '../core/lampKit';
+import { lithophaneGrid, lithoMesh, lithoRange, lampHeightOf, topFitter } from '../core/litho';
+import { buildKit, joinLid, kitDims, kitPlacement, kitProblem, LID_H, moved, wantsKit } from '../core/lampKit';
+import { lidPicture, lidPlate } from '../core/lampLid';
+import { THIN } from '../core/lampShape';
 import loadManifold, { type ManifoldToplevel } from 'manifold-3d';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { simulateCut, CutResult } from '../core/cutter';
 import { meshTo3mf, heightmapPng } from '../core/files';
 import { geometryKey, CAM_KEYS, type ReliefParams } from '../core/params';
-import type { ComputeRequest, ComputeResponse, PreviewPart, PreviewPaths } from './protocol';
+import type { ComputeRequest, ComputeResponse, LidView, PreviewPart, PreviewPaths } from './protocol';
 import { isKitExport } from './protocol';
 import { finishingPaths, finishingRuns, floorSkip, topSkip, roughRest, toolRadiusAt, roughingPaths, detailRegion, detailPaths, cutoutPath, writeGcode, previewSegments, chipRatio, type Toolpath, type GcodeOpts } from '../core/cam';
 import type { Cutter } from '../core/cutter';
@@ -24,6 +26,7 @@ declare const self: DedicatedWorkerGlobalScope;
 
 let photo: { raw: RawInputs; models: boolean; ver: number } | null = null;
 let lamp: { raw: RawInputs; panels: number; ver: number } | null = null;
+let lidLum: Grid | null = null;
 let ver = 0;
 let prep: Prepared | null = null;
 /** text items, ready to carve, by what their letters depend on */
@@ -78,7 +81,7 @@ async function lampKitFor(p: ReliefParams) {
   const dims = kitDims(p);
   const key = JSON.stringify(dims);
   if (kitCache?.key !== key) kitCache = { key, kit: buildKit(wasm, dims) };
-  return { dims, kit: kitCache.kit };
+  return { dims, kit: kitCache.kit, wasm };
 }
 
 function machFor(p: ReliefParams): { mach: MachGrid; ms: number; iterations?: number } {
@@ -255,6 +258,10 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
       last = null;
       return;
     }
+    if (req.type === 'lid') {
+      lidLum = req.lum;
+      return;
+    }
     if (req.type === 'texts') {
       for (const k of [...textFields.keys()]) if (!req.keep.includes(k)) textFields.delete(k);
       for (const m of req.add) textFields.set(m.key, textField(m));
@@ -276,6 +283,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
       const transfer: Transferable[] = [z.buffer];
       const stats = { picW: mach.layout?.pic.w, picH: mach.layout?.pic.h, widthMm: mach.widthMm, heightMm: mach.heightMm, zMin: mach.zMin, zMax: mach.zMax, nx: mach.nx, ny: mach.ny, dx: mach.dx, ms, iterations } as Extract<ComputeResponse, { type: 'relief' }>['stats'];
       let left: Float32Array | undefined;
+      let lid: LidView | undefined;
       let mesh: Extract<ComputeResponse, { type: 'relief' }>['mesh'];
       if (p.mode === 'relief' && req.view !== 'design') {
         const t0 = performance.now();
@@ -287,21 +295,43 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         stats.ms += performance.now() - t0;
       }
       if (p.mode === 'lithophane') {
-        const small = decimateGrid(mach, 350_000);
+        const small = decimateGrid(mach, 350_000, isLamp(p) ? THIN : undefined);
         const r = lithoMesh(small, p);
         // show a lamp the way up it is used (a top fitter is printed upside down)
-        const flipped = isLamp(p) && p.lampFitter === 'ring' && p.lampFitterEnd === 'top';
-        const shown = flipped ? upsideDown(r.mesh, small.heightMm) : r.mesh;
+        const flipped = isLamp(p) && topFitter(p);
+        const shown = flipped ? upsideDown(r.mesh, lampHeightOf(p, small)) : r.mesh;
         let parts: PreviewPart[] | undefined;
         if (wantsKit(p) && !kitProblem(p)) {
           try {
             const { dims, kit } = await lampKitFor(p);
             const at = kitPlacement(dims);
-            const part = (name: PreviewPart['name'], m: Mesh, dz: number, still = false): PreviewPart => ({ name, pos: moved(m, dz).pos, idx: m.idx.slice(), still });
-            parts = [part('base', kit.base, at.base), part('lid', kit.lid, at.lid), part('puck', kit.puck, at.puck, dims.spin), part('lens', kit.lens, at.puck, dims.spin)];
+            const part = (name: PreviewPart['name'], m: Mesh, dz: number, still = false): PreviewPart => {
+              const { pos } = moved(m, dz);
+              // a round lid fits any way round: turn it so its picture is upright from the first picture's side
+              if (!dims.sides && (name === 'lid' || name === 'lidPic')) {
+                const a = Math.PI / Math.max(1, lamp?.panels ?? 1), c = Math.cos(a), s = Math.sin(a);
+                for (let i = 0; i < pos.length; i += 3) [pos[i], pos[i + 1]] = [c * pos[i] - s * pos[i + 1], s * pos[i] + c * pos[i + 1]];
+              }
+              // the shade has a corner in front, base and lid have one at the back
+              if (dims.sides % 2) for (let i = 0; i < pos.length; i += 3) { pos[i] = -pos[i]; pos[i + 1] = -pos[i + 1]; }
+              return { name, pos, idx: m.idx.slice(), still };
+            };
+            parts = [part('base', kit.base, at.base), ...(kit.lid ? [part('lid', kit.lid, at.lid)] : []), part('puck', kit.puck, at.puck, dims.spin), part('lens', kit.lens, at.puck, dims.spin)];
             if (kit.spin) for (const n of ['foot', 'bearing', 'spacer', 'tray'] as const) {
               const m = kit.spin[n];
               if (m) parts.push(part(n, m, at[n], true));
+            }
+            if (kit.lid && dims.lidStyle === 'litho') {
+              const l = lidPicture(lidLum, p, textFields, Math.max(0.3, p.lithoGrid)), plate = lidPlate(l, LID_H), g = l.mach;
+              const h = Float32Array.from(plate.h, (_, v) => {
+                const a = (-l.turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), x = plate.pos[3 * v], y = plate.pos[3 * v + 1];
+                const i = Math.round((c * x - s * y + l.half) / g.dx), j = Math.round((s * x + c * y + l.half) / g.dy);
+                return g.z[Math.min(g.ny - 1, Math.max(0, j)) * g.nx + Math.min(g.nx - 1, Math.max(0, i))];
+              });
+              const range: [number, number] = [lithoRange(p).tMin, g.zMax];
+              parts.push({ ...part('lidPic', plate, at.lid + 0.02), h, range });
+              lid = { z: g.z.slice(), nx: g.nx, ny: g.ny, size: 2 * l.half, range };
+              transfer.push(h.buffer, lid.z.buffer);
             }
             for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
           } catch (e) {
@@ -326,7 +356,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         for (const o of paths.ops) transfer.push(o.segs.buffer);
       }
       if (p.mode === 'relief' && p.detailOn && req.view !== 'design') stats.detailArea = detailFor(p).area;
-      post({ type: 'relief', id: req.id, z, nx: mach.nx, ny: mach.ny, stats, left, mesh, paths }, transfer);
+      post({ type: 'relief', id: req.id, z, nx: mach.nx, ny: mach.ny, stats, left, mesh, lid, paths }, transfer);
       return;
     }
     if (req.type === 'export') {
@@ -350,10 +380,12 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         return;
       }
       if (isKitExport(req.kind)) {
-        const { dims, kit } = await lampKitFor(p);
+        const { dims, kit, wasm } = await lampKitFor(p);
+        if (req.kind === 'lampLid' && !kit.lid) throw new Error('a dome has no lid');
+        const lid = () => (dims.lidStyle === 'litho' ? joinLid(wasm, kit.lid!, lidPlate(lidPicture(lidLum, p, textFields), LID_H)) : kit.lid!);
         // each lies the way it prints: the lid upside down, on its flat plate
         const m = {
-          lampBase: kit.base, lampLid: upsideDown(kit.lid, 0), lampFoot: kit.spin?.foot, lampTray: kit.spin?.tray, lampFit: kit.spin?.fit,
+          lampBase: kit.base, lampLid: req.kind === 'lampLid' ? upsideDown(lid(), 0) : undefined, lampFoot: kit.spin?.foot, lampTray: kit.spin?.tray, lampFit: kit.spin?.fit,
         }[req.kind];
         if (!m) throw new Error('this part belongs to the spinning base');
         let lo = Infinity, hi = -Infinity;
@@ -363,7 +395,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         }
         const puck = `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`;
         const bearings = dims.bearing === '608' ? ', for three 608 skate bearings' : ', for a 6810ZZ bearing (50 × 65 × 7 mm)';
-        const note = { lampBase: dims.spin ? bearings : puck, lampLid: '', lampFoot: bearings, lampTray: puck, lampFit: dims.bearing === '608' ? ': test ring and hub for three 608 bearings' : ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
+        const note = { lampBase: dims.spin ? bearings : puck, lampLid: dims.lidStyle === 'litho' ? ', with the picture on the inside' : '', lampFoot: bearings, lampTray: puck, lampFit: dims.bearing === '608' ? ': test ring and hub for three 608 bearings' : ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
         done(meshToStl(placeOnBed(m)), `${(hi - lo).toFixed(1)} mm across, prints without supports${note}`);
         return;
       }
