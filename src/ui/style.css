@@ -88,9 +88,12 @@ button.small { padding: 3px 8px; font-size: 12px; font-weight: 500; background: 
 .lamp-item img { width: 100%; height: 60px; object-fit: cover; border-radius: 4px; }
 .lamp-item > div { display: flex; gap: 2px; }
 .lamp-item button.small { padding: 1px 6px; }
+.lamp-item img { cursor: pointer; }
 .lamp-n { position: absolute; top: 6px; left: 8px; font-size: 11px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 0 4px; }
 .lamp-hint { color: var(--muted); }
 dialog.crop { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-width: 95vw; }
+dialog.crop.place canvas { background: #0f1011; border-radius: 6px; cursor: grab; }
+dialog.crop.place strong { min-width: 110px; text-align: center; font-weight: 600; }
 dialog.crop::backdrop { background: rgba(0,0,0,0.7); }
 dialog.crop canvas { display: block; margin: 10px auto; touch-action: none; cursor: crosshair; max-width: 100%; }
 .crop-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }

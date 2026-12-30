@@ -13,7 +13,10 @@ import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
 import { BEARINGS, PUCK_LIGHT, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
-import { photoLuminance, LampImages, cropDialog } from './images';
+import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
+import { placeDialog } from './placeDialog';
+import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
+import { lidPictureHalf } from '../core/lampLid';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
 import { loadTools, saveTools, defaultName, sameTool, type LibTool } from './tools';
@@ -23,7 +26,7 @@ import { lithoTextKind } from './lithoTextPanel';
 import { rasterizeText } from './textRaster';
 import { rasterKey, isCarved, type TextItem } from '../core/text';
 import { lithoTextSpots, remapPics, type LithoText, type LithoTextSpace } from '../core/lithoText';
-import { lampRim } from '../core/litho';
+import { lampRim, topFitter } from '../core/litho';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MM_PER_IN = 25.4;
@@ -435,6 +438,8 @@ function buildFields() {
       if (f.kind === 'check') p[f.key] = (input as HTMLInputElement).checked;
       else if (f.kind === 'select') {
         p[f.key] = input.value;
+        if (f.key === 'lampForm' || f.key === 'lampCross') lampShapePicked(f.key);
+        if (f.key === 'lampLid') lithoTextPanel.render();
         if (f.key === 'lithoShape' && input.value === 'lamp' && !lampImgs.list.length && lastFile) lampImgs.add([lastFile]);
       }
       else p[f.key] = Number(input.value);
@@ -444,6 +449,21 @@ function buildFields() {
     input.addEventListener('input', handler);
     inputs.set(f.key, { f, input, num, unit });
   }
+}
+
+/** sizes that suit a newly picked shape, where the ones set would not show it */
+function lampShapePicked(key: 'lampForm' | 'lampCross') {
+  const D = params.lampDiameter, top = params.lampTopDiameter;
+  if (key === 'lampCross') {
+    if (isPolygon(params) && params.lampFitter === 'spin') params.lampFitter = 'snap';
+  } else if (params.lampForm === 'cone') {
+    if (Math.abs(top - D) < 0.1 * D) params.lampTopDiameter = Math.max(60, Math.round(0.65 * D));
+  } else if (params.lampForm === 'vase') {
+    params.lampWaist = Math.max(40, Math.round(0.6 * D));
+    if (top < 1.15 * params.lampWaist) params.lampTopDiameter = Math.round(0.9 * D);
+  }
+  syncInputs();
+  lithoTextPanel.render();
 }
 
 function syncInputs() {
@@ -523,9 +543,24 @@ function syncOutputs(force = false) {
     const sh = params.lithoShape, lamp = sh === 'lamp';
     vis('lithoRadius', sh === 'curved');
     vis('lithoCorner', sh === 'rounded');
-    for (const k of ['lampDiameter', 'lampHeight', 'lampDivider', 'lampFitter'] as const) vis(k, lamp);
+    for (const k of ['lampCross', 'lampForm', 'lampDiameter', 'lampHeight', 'lampFitter'] as const) vis(k, lamp);
+    const form = params.lampForm, shaped = lamp && form !== 'straight', poly = isPolygon(params);
+    vis('lampSides', lamp && poly);
+    vis('lampTopDiameter', lamp && (form === 'cone' || form === 'vase'));
+    for (const k of ['lampWaist', 'lampWaistAt'] as const) vis(k, lamp && form === 'vase');
+    for (const k of ['lampDomeTop', 'lampDomeWall', 'lampDomeMap'] as const) vis(k, lamp && form === 'dome');
+    vis('lampDivider', lamp && !isDomeOver(params));
+    const name = inputs.get('lampDiameter')?.input.parentElement?.querySelector('label');
+    if (name) name.textContent = shaped ? (poly ? 'Bottom, across' : 'Bottom diameter') : poly ? 'Size across' : 'Lamp diameter';
+    const topName = inputs.get('lampTopDiameter')?.input.parentElement?.querySelector('label');
+    if (topName) topName.textContent = poly ? 'Top, across' : 'Top diameter';
+    // a shade with flat sides can't spin round the light
+    const spinOpt = inputs.get('lampFitter')?.input.querySelector<HTMLOptionElement>('option[value="spin"]');
+    if (spinOpt) spinOpt.disabled = spinOpt.hidden = poly;
     const snap = wantsKit(params);
     vis('lampBearing', isSpinKit(params));
+    vis('lampClip', snap);
+    vis('lampLid', snap && form !== 'dome');
     vis('puckDiameter', snap);
     vis('puckHeight', snap);
     const stock = Math.abs(params.puckDiameter - PUCK_LIGHT.diameter) < 0.005 && Math.abs(params.puckHeight - PUCK_LIGHT.height) < 0.005;
@@ -534,11 +569,13 @@ function syncOutputs(force = false) {
       : `The base is fitted to your size; this light is ${fmtLen(PUCK_LIGHT.diameter)} × ${fmtLen(PUCK_LIGHT.height)}.`;
     vis('lampLip', lamp && params.lampFitter === 'lip');
     vis('lampHole', lamp && params.lampFitter === 'ring');
-    vis('lampFitterEnd', lamp && params.lampFitter === 'ring');
+    vis('lampFitterEnd', lamp && params.lampFitter === 'ring' && form !== 'dome');
     vis('lithoHole', !lamp);
   }
   const lamp = isLamp();
   $('lampBox').hidden = !lamp;
+  $('lidBox').hidden = !hasLithoLid();
+  updateLampTip();
   for (const id of ['width', 'heightOut']) ($(id).parentElement as HTMLElement).hidden = lamp;
   $('viewCtl').hidden = litho;
   $('strobeCtl').hidden = !lamp;
@@ -650,22 +687,23 @@ function updateCamInfo() {
 
 function lampInfo(s: ReliefStats): string {
   if (!isLamp()) return '';
-  const n = lampImgs.list.length;
-  const D = params.lampDiameter;
+  const n = lampPanels(params, lampImgs.list.length), D = params.lampDiameter, shape = lampShape(params), poly = shape.sides > 0;
+  const wide = (r: number) => fmtLen(perimeter(shape.sides, r) / n);
   return `
-lamp inside Ø ${fmtLen(D)}, outside Ø ${fmtLen(D + 2 * s.zMax)}, ${fmtLen(s.heightMm)} tall
-${n} picture${n === 1 ? '' : 's'}, each ${fmtLen((Math.PI * D) / Math.max(1, n))} wide` +
+lamp inside ${poly ? '' : 'Ø '}${fmtLen(D)}${poly ? ' across' : ''}${shape.straight ? '' : ' at the bottom'}${shape.straight || shape.dome ? '' : `, ${fmtLen(2 * shape.rt)} at the top`}, ${fmtLen(params.lampHeight + (shape.dome ? s.zMax : 0))} tall
+${isDomeOver(params) ? 'one picture over the dome' : `${n} ${poly ? 'sides' : n === 1 ? 'picture' : 'pictures'}, each ${wide(shape.rb)} wide${shape.straight ? '' : ` at the bottom${shape.dome ? '' : `, ${wide(shape.rt)} at the top`}`}`}` +
     kitInfo() +
     (params.lampFitter === 'lip' ? `\nbottom opening Ø ${fmtLen(Math.max(0, D - 2 * params.lampLip))}` : '') +
     (params.lampFitter === 'ring'
-      ? `\nfitter hole Ø ${fmtLen(params.lampHole)} at the ${params.lampFitterEnd}` + (params.lampFitterEnd === 'top' ? ' (prints upside down)' : '')
+      ? `\nfitter hole Ø ${fmtLen(params.lampHole)} at the ${topFitter(params) ? 'top' : 'bottom'}` + (topFitter(params) ? ' (prints upside down)' : '')
       : '');
 }
 
 function kitInfo(): string {
   if (!wantsKit(params) || kitProblem(params)) return '';
   const d = kitDims(params);
-  return `\nbase and lid Ø ${fmtLen(2 * d.r)}, whole lamp ${fmtLen(d.total)} tall` + (d.spin ? toBuy(BEARINGS[d.bearing]) : '');
+  const w = d.sides ? '' : 'Ø ', b = fmtLen(2 * d.bottom.r), t = d.top && fmtLen(2 * d.top.r);
+  return `\n${!t ? `base ${w}${b}` : t === b ? `base and lid ${w}${b}` : `base ${w}${b}, lid ${w}${t}`}${d.sides ? ' across' : ''}, whole lamp ${fmtLen(d.total)} tall` + (d.spin ? toBuy(BEARINGS[d.bearing]) : '');
 }
 
 const toBuy = (b: (typeof BEARINGS)[keyof typeof BEARINGS]) =>
@@ -682,7 +720,7 @@ tool   ${name}: can't reach ${(100 * s.missedFrac).toFixed(1)} % (up to ${fmtLen
 /** red warning over the 3D view and in the panel when the base and lid can't be made, with a button that fixes it */
 function updateKitAlert() {
   const issue = wantsKit(params) ? kitIssue(params, fmtLen) : null;
-  for (const k of ['lampDiameter', 'lithoMax', 'puckDiameter'] as const) inputs.get(k)?.input.parentElement?.classList.toggle('bad', issue?.key === k);
+  for (const k of ['lampDiameter', 'lampTopDiameter', 'lithoMax', 'puckDiameter'] as const) inputs.get(k)?.input.parentElement?.classList.toggle('bad', issue?.key === k);
   for (const id of ['kitAlert', 'kitAlertPanel']) {
     const box = $(id);
     box.hidden = !issue;
@@ -700,7 +738,7 @@ function updateKitAlert() {
     text.textContent = issue.text;
     const fix = document.createElement('button');
     fix.type = 'button';
-    fix.textContent = `Set ${{ lampDiameter: 'lamp diameter', lithoMax: 'max thickness', puckDiameter: 'puck light Ø' }[issue.key]} to ${fmtLen(issue.value)}`;
+    fix.textContent = `Set ${{ lampDiameter: 'lamp diameter', lampTopDiameter: 'top diameter', lithoMax: 'max thickness', puckDiameter: 'puck light Ø' }[issue.key]} to ${fmtLen(issue.value)}`;
     fix.addEventListener('click', () => {
       params[issue.key] = issue.value;
       syncInputs();
@@ -708,6 +746,25 @@ function updateKitAlert() {
     });
     box.replaceChildren(title, text, fix);
   }
+}
+
+/** what to know before printing a shaped shade: steep leans, a dome's flat top, pictures without a side */
+function updateLampTip() {
+  const box = $('lampTip'), tips: string[] = [];
+  if (isLamp()) {
+    const s = lampShape(params), n = lampImgs.list.length, half = params.lampDiameter / 2;
+    if (s.dome && s.lean > 55) {
+      // an arch this tall meets its tip at 55° from upright
+      const h = Math.ceil((1.92 * half) / (1 - params.lampDomeWall / 100));
+      tips.push(`The top ${fmtLen(2 * s.capR)} of the dome is too flat to print in the air: turn on tree supports inside it.` + (h <= 250 ? ` Or pick Dome top: Pointed with a height of ${fmtLen(h)} or more, which needs none.` : ''));
+    } else if (!s.dome && s.lean > 45)
+      tips.push(`The wall leans ${Math.round(s.lean)}° from upright, which may print rough or need supports. Make the shade taller or its sizes closer together to get under 45°.`);
+    if (s.sides && n > s.sides) tips.push(`${n} pictures for ${s.sides} sides: the last ${n - s.sides} ${n - s.sides > 1 ? 'are' : 'is'} not used.`);
+    if (isDomeOver(params) && n > 1) tips.push('Only the first picture is used: it covers the whole dome.');
+  }
+  box.textContent = tips.join('\n');
+  box.style.whiteSpace = 'pre-line';
+  box.hidden = !tips.length;
 }
 
 /** warns about thicknesses outside what prints and lights well (white PLA, 0.4 mm nozzle) */
@@ -830,7 +887,10 @@ function requestRelief() {
   busy = true;
   dirty = false;
   showMaskWarning();
-  if (isLamp()) sendLampInputs();
+  if (isLamp()) {
+    sendLampInputs();
+    sendLid();
+  }
   sentParams = { ...params };
   sendCompute({ type: 'params', id: ++reliefId, params: sentParams, view: viewMode(), toolpaths: showPaths() });
 }
@@ -846,16 +906,85 @@ const lampImgs = new LampImages($('lampList'), () => {
   lithoTextPanel.render();
   onParamsChanged();
 }, (to) => {
-  params.lithoTexts = remapPics(params.lithoTexts, to);
-});
+  // flat sides stay where they are: a text moves along when pictures swap, and keeps its side when one is taken out
+  const n = lampImgs.list.length, sides = lampSidesOf(params);
+  if (sides) {
+    const gone = Array.from({ length: n + 1 }, (_, k) => to(k)).includes(null);
+    if (!gone) params.lithoTexts = remapPics(params.lithoTexts, (k) => (k < n && Number(to(k)) < sides ? to(k) : k));
+  } else params.lithoTexts = remapPics(params.lithoTexts, to);
+}, (k) => adjustPictures(k));
+
+/** the panel a picture lies on, laid flat */
+function lampPanel(): Panel {
+  const s = lampShape(params);
+  if (isDomeOver(params)) return { w: 2 * s.S, h: 2 * s.S, scale: () => 1, round: true };
+  return { w: perimeter(s.sides, s.R) / lampPanels(params, lampImgs.list.length), h: s.S, scale: (v) => (s.straight ? 1 : scaleAt(s, v * s.S)) };
+}
+const setFill = (f: ReliefParams['lampFill']) => {
+  params.lampFill = f;
+};
+function adjustPictures(k: number) {
+  const n = lampImgs.list.length;
+  placeDialog({
+    images: lampImgs.list, start: k, panel: lampPanel(), fill: params.lampFill, setFill,
+    title: (i) => (n > 1 ? `Picture ${i + 1} of ${n}` : 'Picture'),
+    done: (changed) => changed && lampImgs.changed(),
+  });
+}
+
+// ---- picture on the lid -------------------------------------------------------------------------
+const hasLithoLid = () => wantsKit(params) && params.lampForm !== 'dome' && params.lampLid === 'litho';
+let lidImg: LampImage | null = null;
+let lidVersion = 0;
+let lidSent = '';
+function lidChanged() {
+  lidVersion++;
+  const box = $('lidThumb');
+  box.replaceChildren();
+  if (lidImg) {
+    const im = Object.assign(document.createElement('img'), { src: lidImg.thumb, alt: lidImg.name, title: 'Click to move or scale it' });
+    im.addEventListener('click', adjustLid);
+    const d = document.createElement('div');
+    d.className = 'lamp-item';
+    d.appendChild(im);
+    box.appendChild(d);
+  }
+  for (const id of ['lidAdjust', 'lidClear']) $(id).hidden = !lidImg;
+  onParamsChanged();
+}
+function adjustLid() {
+  if (!lidImg) return;
+  const w = 2 * lidPictureHalf(params);
+  placeDialog({ images: [lidImg], start: 0, title: () => 'Picture on the lid', panel: { w, h: w, scale: () => 1, round: true, sides: lampSidesOf(params) }, fill: params.lampFill, setFill, done: (changed) => changed && lidChanged() });
+}
+async function setLidPicture(f: File) {
+  try {
+    const im = await loadLampImage(f);
+    lidImg?.bmp.close();
+    lidImg = im;
+    lidChanged();
+  } catch {
+    status(`Could not read ${f.name}.`, true);
+  }
+}
+function sendLid() {
+  const w = 2 * lidPictureHalf(params), key = lidImg ? `${lidVersion}|${w}|${params.lampFill}` : '';
+  if (key === lidSent || !hasLithoLid()) return;
+  lidSent = key;
+  const q = Math.min(1200, Math.round(w * 5));
+  sendCompute({ type: 'lid', lum: lidImg ? panelLuminance(lidImg, q, q, w, w, params.lampFill) : null });
+}
+/** the settings the pictures' panels depend on */
+const LAMP_KEYS = ['lampCross', 'lampSides', 'lampForm', 'lampDiameter', 'lampTopDiameter', 'lampWaist', 'lampWaistAt', 'lampDomeTop', 'lampDomeWall', 'lampDomeMap', 'lampHeight', 'lampFill'] as const;
 /** composes the strip of lamp pictures and sends it, when the pictures or the lamp size changed */
 function sendLampInputs() {
-  const key = `${lampImgs.version}|${params.lampDiameter}|${params.lampHeight}`;
+  const n = lampPanels(params, lampImgs.list.length);
+  const key = JSON.stringify([lampImgs.version, n, ...LAMP_KEYS.map((k) => params[k])]);
   if (key === lampSent || !lampImgs.list.length) return;
   lampSent = key;
-  const lum = lampImgs.compose(params.lampDiameter, params.lampHeight, 5);
+  const lum = lampImgs.compose(lampShape(params), n, isDomeOver(params), params.lampFill);
   sendCompute(
-    { type: 'inputs', slot: 'lamp', models: false, panels: lampImgs.list.length, raw: { luminance: lum, depth: { w: 0, h: 0, data: new Float32Array(0) }, mask: null } },
+    { type: 'inputs', slot: 'lamp', models: false, panels: n, raw: { luminance: lum, depth: { w: 0, h: 0, data: new Float32Array(0) }, mask: null } },
     [lum.data.buffer],
   );
 }
@@ -920,7 +1049,7 @@ function setExportsEnabled(on: boolean) {
     expStand: flat,
     expWedge: litho,
     expBase: wantsKit(params),
-    expLid: wantsKit(params),
+    expLid: wantsKit(params) && params.lampForm !== 'dome',
     expFoot: isSpinKit(params),
     expTray: isSpinKit(params),
     expFit: isSpinKit(params),
@@ -1095,9 +1224,15 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
     lastStats = m.stats;
     let shown = m.z;
     if (m.mesh) {
-      lithoSpace = { W: m.stats.widthMm, H: m.stats.heightMm, lamp: Boolean(m.mesh.axis), panels: lampImgs.list.length, divider: params.lampDivider };
+      lithoSpace = { W: m.stats.widthMm, H: m.stats.heightMm, ...(m.mesh.axis ? lampSpace(sentParams, m.stats.heightMm) : { lamp: false, panels: 0, divider: 0 }) };
+      lidSpace = m.lid ? { W: m.lid.size, H: m.lid.size, lamp: false, panels: 0, divider: 0 } : null;
+      if (m.lid) {
+        const { z, nx, ny, range } = m.lid;
+        drawGray(lidCanvas, nx, ny, (i) => 255 * backlitBrightness(z[(ny - 1 - Math.floor(i / nx)) * nx + (i % nx)], range[0], range[1]));
+      }
       preview.setLithoMesh(m.mesh.pos, m.mesh.idx, m.mesh.h, m.mesh.topTris, m.mesh.upright, m.mesh.axis, m.mesh.parts);
       applySpin();
+      faceLithoText();
     }
     else {
       const view = viewMode();
@@ -1473,6 +1608,18 @@ textPanel.render();
 // ---- text on a lithophane: an unrolled, backlit view to place it in ------------------------------
 /** the lithophane last computed, which the view shows (null before the first one) */
 let lithoSpace: LithoTextSpace | null = null;
+/** the lamp's lid, when it is a lithophane */
+let lidSpace: LithoTextSpace | null = null;
+const lidCanvas = document.createElement('canvas');
+const lampSpace = (p: ReliefParams, H: number) => {
+  const s = lampShape(p);
+  return { lamp: true, panels: lampPanels(p, lampImgs.list.length), divider: isDomeOver(p) ? 0 : p.lampDivider, scale: s.straight ? undefined : (y: number) => scaleAt(s, (y / H) * s.S) };
+};
+const onLid = (t: LithoText | undefined) => isLamp() && t?.place === 'lid';
+const pickedText = () => params.lithoTexts.find((q) => q.id === lithoTextPanel.selected);
+/** what a text is placed in, and what the view shows: the lid while a text on it is picked */
+const spaceOf = (t: LithoText | undefined) => (onLid(t) ? lidSpace : lithoSpace);
+const narrow = (s: LithoTextSpace, t: LithoText) => s.scale?.(s.H / 2 + t.y) ?? 1;
 let lithoTextShape = '';
 let lithoK = 1;
 let lithoSnap = { x: false, y: false };
@@ -1486,16 +1633,24 @@ function lithoTextSize(t: LithoText): { w: number; h: number } | null {
   return { w: c * w + si * h, h: si * w + c * h };
 }
 
+/** width of the lid's picture this far from its middle */
+const lidWidthAt = (W: number, y: number) => {
+  const n = lampSidesOf(params), r = (W / 2) * (n ? Math.cos(Math.PI / n) : 1);
+  return 2 * Math.sqrt(Math.max(0, r * r - y * y));
+};
+
 /** width a text can fill: one copy's share of the shade, or a picture less its divider or frame */
 function lithoTextRoom(t: LithoText, s: LithoTextSpace): number {
   const edge = t.back === 'none' ? 0 : t.edge;
+  if (onLid(t)) return lidWidthAt(s.W, t.y) - 4 - 2 * edge;
   if (!s.lamp) return s.W - 2 * Math.max(params.lithoBorder, 1) - 2 * edge;
-  if (t.place === 'pics') return s.W / Math.max(1, s.panels) - params.lampDivider - 2 * edge;
-  return s.W / Math.max(1, Math.round(t.repeat)) - 2 * edge;
+  const W = s.W * narrow(s, t);
+  if (t.place === 'pics') return W / Math.max(1, s.panels) - s.divider - 2 * edge;
+  return W / Math.max(1, Math.round(t.repeat)) - 2 * edge;
 }
 
 function fitLithoText(t: LithoText): { size: number; spacing: number } | null {
-  const s = lithoSpace, b = lithoTextSize(t);
+  const s = spaceOf(t), b = lithoTextSize(t);
   if (!s || !b) return null;
   // round the shade, a space is left between the end and the next start
   const wrap = s.lamp && t.place === 'wrap';
@@ -1507,8 +1662,8 @@ function fitLithoText(t: LithoText): { size: number; spacing: number } | null {
 
 /** the last result lit from behind, with the pictures' numbers and a box round each text */
 function drawLithoLayout() {
-  const cv = $<HTMLCanvasElement>('lithoTextCv'), s = lithoSpace;
-  const on = params.mode === 'lithophane' && s !== null && s.lamp === isLamp() && haveInputsFor();
+  const cv = $<HTMLCanvasElement>('lithoTextCv'), lid = onLid(pickedText()), s = lid ? lidSpace : lithoSpace;
+  const on = params.mode === 'lithophane' && s !== null && (lid || s.lamp === isLamp()) && haveInputsFor();
   cv.hidden = !on;
   if (!on || !s) return;
   const avail = Math.max(160, (cv.parentElement as HTMLElement).clientWidth || 300);
@@ -1521,7 +1676,7 @@ function drawLithoLayout() {
   const c = cv.getContext('2d')!;
   c.scale(dpr, dpr);
   c.imageSmoothingQuality = 'high';
-  c.drawImage($<HTMLCanvasElement>('cvRelief'), 0, 0, w, h);
+  c.drawImage(lid ? lidCanvas : $<HTMLCanvasElement>('cvRelief'), 0, 0, w, h);
   if (s.lamp) {
     c.font = '600 10px system-ui, sans-serif';
     c.textBaseline = 'top';
@@ -1534,13 +1689,13 @@ function drawLithoLayout() {
   }
   for (const t of params.lithoTexts) {
     const b = lithoTextSize(t);
-    if (!b) continue;
+    if (!b || onLid(t) !== lid) continue;
     const picked = t.id === lithoTextPanel.selected;
     c.strokeStyle = picked ? '#e0b070' : 'rgba(110,170,255,0.8)';
     c.lineWidth = picked ? 1.5 : 1;
     c.setLineDash(picked ? [] : [4, 3]);
     for (const p of lithoTextSpots(t, s)) {
-      const bw = Math.min(b.w, p.x1 - p.x0) + 2, bh = b.h + 2;
+      const bw = Math.min(b.w / narrow(s, t), p.x1 - p.x0) + 2, bh = b.h + 2;
       // a text over the seam shows at both ends
       for (const dx of s.lamp && t.place === 'wrap' ? [-s.W, 0, s.W] : [0]) c.strokeRect((p.cx + dx - bw / 2) * k, h - (p.cy + bh / 2) * k, bw * k, bh * k);
     }
@@ -1559,17 +1714,17 @@ function drawLithoLayout() {
 
 /** the text under a point (mm from the bottom left): the picked one first, then the top one */
 function lithoTextAt(x: number, y: number): LithoText | null {
-  const s = lithoSpace;
+  const lid = onLid(pickedText()), s = lid ? lidSpace : lithoSpace;
   if (!s) return null;
   const order = [...params.lithoTexts].reverse().sort((a, b) => Number(b.id === lithoTextPanel.selected) - Number(a.id === lithoTextPanel.selected));
   const slack = 5 / lithoK; // small letters are still easy to grab
   for (const t of order) {
     const b = lithoTextSize(t);
-    if (!b) continue;
+    if (!b || onLid(t) !== lid) continue;
     for (const p of lithoTextSpots(t, s)) {
       let dx = Math.abs(x - p.cx);
       if (s.lamp && t.place === 'wrap') dx = Math.min(dx, s.W - dx);
-      if (dx <= b.w / 2 + slack && Math.abs(y - p.cy) <= b.h / 2 + slack) return t;
+      if (dx <= b.w / 2 / narrow(s, t) + slack && Math.abs(y - p.cy) <= b.h / 2 + slack) return t;
     }
   }
   return null;
@@ -1578,24 +1733,31 @@ function lithoTextAt(x: number, y: number): LithoText | null {
 /** turns the lamp in the 3D view so the picked text faces you */
 function faceLithoText() {
   const t = params.lithoTexts.find((q) => q.id === lithoTextPanel.selected);
-  if (!t || !isLamp()) return;
-  const s = lithoSpace?.lamp ? lithoSpace : { W: Math.PI * params.lampDiameter, H: params.lampHeight, lamp: true, panels: lampImgs.list.length, divider: params.lampDivider };
+  if (!isLamp()) return;
+  if (!t || onLid(t)) {
+    // the first picture; the lid's is upright from there too
+    preview.face(isDomeOver(params) ? 0 : 0.5 / lampPanels(params, lampImgs.list.length));
+    return;
+  }
+  const s = lithoSpace?.lamp ? lithoSpace : { W: Math.PI * params.lampDiameter, H: params.lampHeight, ...lampSpace(params, params.lampHeight) };
   const spot = lithoTextSpots(t, s)[0];
   if (spot) preview.face(spot.cx / s.W);
 }
 
 function updateLithoTextInfo() {
-  const tips: string[] = [], ts = params.lithoTexts, s = lithoSpace;
+  const tips: string[] = [], ts = params.lithoTexts;
   if (!ts.length) tips.push(isLamp() ? 'Add a name, date or saying: around the whole shade, or on the pictures you pick.' : 'Add a name, date or saying to the picture.');
   for (const t of ts) {
     const b = lithoTextSize(t), name = `“${t.text.trim().slice(0, 24)}”`;
     if (!t.text.trim()) continue;
-    if (isLamp() && t.place === 'pics' && !t.pics.some((k) => k < lampImgs.list.length)) tips.push(`${name}: pick at least one picture for it.`);
+    if (isLamp() && t.place === 'pics' && !t.pics.some((k) => k < lampPanels(params, lampImgs.list.length))) tips.push(`${name}: pick at least one picture for it.`);
     if (t.size < 6) tips.push(`${name}: letters ${fmtLen(t.size)} high may print unclear. 6 mm (1/4") or more is safer.`);
-    if (!s || s.lamp !== isLamp() || !b) continue;
+    const s = spaceOf(t), lid = onLid(t);
+    if (lid && !hasLithoLid()) tips.push(`${name} is not printed: it goes on a lid, so set Lid to Picture or text.`);
+    if (!s || (!lid && s.lamp !== isLamp()) || !b) continue;
     const room = lithoTextRoom(t, s);
     if (b.w > room + 0.5) tips.push(`${name} is ${fmtLen(b.w)} long but has ${fmtLen(room)}, so its ends are cut off. Click Fit.`);
-    if (Math.abs(t.y) + b.h / 2 > s.H / 2 - Math.max(lampRim(params) * Number(s.lamp), 1)) tips.push(`${name} runs over the ${t.y > 0 ? 'top' : 'bottom'} edge${s.lamp && lampRim(params) ? ', which stays solid for the lamp hardware' : ''}. Move it ${t.y > 0 ? 'down' : 'up'} or make it smaller.`);
+    if (!lid && Math.abs(t.y) + b.h / 2 > s.H / 2 - Math.max(lampRim(params) * Number(s.lamp), 1)) tips.push(`${name} runs over the ${t.y > 0 ? 'top' : 'bottom'} edge${s.lamp && lampRim(params) ? ', which stays solid for the lamp hardware' : ''}. Move it ${t.y > 0 ? 'down' : 'up'} or make it smaller.`);
   }
   $('lithoTextInfo').textContent = tips.join('\n');
 }
@@ -1603,7 +1765,9 @@ function updateLithoTextInfo() {
 const lithoTextPanel: TextPanel<LithoText> = new TextPanel<LithoText>($('lithoTextList'), $('lithoTextEdit'), {
   kind: lithoTextKind({
     isLamp,
-    pictures: () => lampImgs.list,
+    hasLid: hasLithoLid,
+    // one a side on a shade with flat sides
+    pictures: () => (lampImgs.list.length ? Array.from({ length: lampPanels(params, lampImgs.list.length) }, (_, k) => lampImgs.list[k % lampImgs.list.length]) : []),
     start: () => {
       // near the bottom, clear of the frame
       const H = isLamp() ? params.lampHeight : lithoSpace && !lithoSpace.lamp ? lithoSpace.H : 80;
@@ -1635,7 +1799,7 @@ lithoTextPanel.render();
   let drag: { x: number; y: number; t: LithoText } | null = null;
   const place = (t: LithoText, x: number, y: number) => {
     // round the shade there is no end: keep the number small
-    const W = lithoSpace?.W ?? 0;
+    const W = lithoSpace ? lithoSpace.W * narrow(lithoSpace, t) : 0;
     if (lithoSpace?.lamp && t.place === 'wrap' && W) x = ((((x + W / 2) % W) + W) % W) - W / 2;
     lithoTextPanel.move(t.id, Math.round(x * 100) / 100, Math.round(y * 100) / 100);
     updateLithoTextInfo();
@@ -1655,7 +1819,8 @@ lithoTextPanel.render();
   });
   cv.addEventListener('pointermove', (e) => {
     if (!drag || (e.clientX === drag.x && e.clientY === drag.y)) return;
-    const x = drag.t.x + (e.clientX - drag.x) / lithoK, y = drag.t.y - (e.clientY - drag.y) / lithoK, snap = 5 / lithoK;
+    const sp = spaceOf(drag.t);
+    const x = drag.t.x + ((e.clientX - drag.x) / lithoK) * (sp ? narrow(sp, drag.t) : 1), y = drag.t.y - (e.clientY - drag.y) / lithoK, snap = 5 / lithoK;
     lithoSnap = { x: Math.abs(x) < snap, y: Math.abs(y) < snap };
     place(drag.t, lithoSnap.x ? 0 : Math.round(x * 10) / 10, lithoSnap.y ? 0 : Math.round(y * 10) / 10);
   });
@@ -1886,8 +2051,8 @@ let spinning = false;
 /** spin settings → preview; the strobe needs one flash per lamp picture */
 function applySpin() {
   const rpm = Math.min(300, Math.max(1, Number(($('rpm') as HTMLInputElement).value) || 10));
-  const strobe = ($('strobe') as HTMLInputElement).checked && isLamp() && lampImgs.list.length > 1;
-  const n = lampImgs.list.length;
+  const n = lampPanels(params, lampImgs.list.length);
+  const strobe = ($('strobe') as HTMLInputElement).checked && isLamp() && n > 1;
   $('fps').textContent = strobe ? `${((rpm * n) / 60).toFixed(1)} pictures/s` : '';
   preview.setSpin(spinning, rpm, strobe ? n : 0);
 }
@@ -1908,6 +2073,18 @@ lampFiles.addEventListener('change', () => {
   if (lampFiles.files) lampImgs.add([...lampFiles.files]);
   lampFiles.value = '';
 });
+$<HTMLInputElement>('lidFile').addEventListener('change', (e) => {
+  const inp = e.target as HTMLInputElement, f = inp.files?.[0];
+  inp.value = '';
+  if (f) setLidPicture(f);
+});
+$('lidAdjust').addEventListener('click', adjustLid);
+$('lidClear').addEventListener('click', () => {
+  lidImg?.bmp.close();
+  lidImg = null;
+  lidChanged();
+});
+for (const id of ['lidAdjust', 'lidClear']) $(id).hidden = true;
 $('lampClear').addEventListener('click', () => lampImgs.clear());
 const lampBox = $('lampBox');
 lampBox.addEventListener('dragover', (e) => {

@@ -8,8 +8,8 @@ import { distanceTransform } from './distance';
 import { rasterKey, type TextBase, type TextField } from './text';
 
 export interface LithoText extends TextBase {
-  /** lamp shade: around the whole shade (x from the middle of the unrolled shade), or on pictures (x from each one's middle) */
-  place: 'wrap' | 'pics';
+  /** lamp shade: around the whole shade (x from the middle of the unrolled shade), or on pictures (x from each one's middle), or on a picture lid */
+  place: 'wrap' | 'pics' | 'lid';
   /** which pictures, counted from 0 */
   pics: number[];
   /** around the shade: this many copies, evenly spaced */
@@ -29,19 +29,22 @@ export interface LithoTextSpace {
   panels: number;
   /** width of the dividers between a lamp's pictures: a text on pictures stays between them */
   divider: number;
+  /** narrowing of a shaped shade at height y of the unrolled one (1 = widest) */
+  scale?: (y: number) => number;
 }
 
 /** centre of each copy of a text, with the stretch along x it may fill */
 export function lithoTextSpots(t: LithoText, s: LithoTextSpace): { cx: number; cy: number; x0: number; x1: number }[] {
   const cy = s.H / 2 + t.y;
+  const k0 = s.scale?.(cy) ?? 1, tx = t.x / k0, half = s.divider / 2 / k0;
   if (!s.lamp) return [{ cx: s.W / 2 + t.x, cy, x0: 0, x1: s.W }];
   if (t.place === 'pics') {
     const n = Math.max(1, s.panels), pw = s.W / n;
-    return [...new Set(t.pics)].filter((k) => k >= 0 && k < n).map((k) => ({ cx: (k + 0.5) * pw + t.x, cy, x0: k * pw + s.divider / 2, x1: (k + 1) * pw - s.divider / 2 }));
+    return [...new Set(t.pics)].filter((k) => k >= 0 && k < n).map((k) => ({ cx: (k + 0.5) * pw + tx, cy, x0: k * pw + half, x1: (k + 1) * pw - half }));
   }
   const n = Math.max(1, Math.round(t.repeat));
   return Array.from({ length: n }, (_, k) => {
-    const cx = (((s.W / 2 + t.x + (k * s.W) / n) % s.W) + s.W) % s.W;
+    const cx = (((s.W / 2 + tx + (k * s.W) / n) % s.W) + s.W) % s.W;
     // a copy never runs into the next one, or a long text into its own start
     return { cx, cy, x0: cx - s.W / n / 2, x1: cx + s.W / n / 2 };
   });
@@ -98,9 +101,13 @@ export interface LithoTextOpts {
   lamp: boolean;
   panels: number;
   divider: number;
+  scale?: (y: number) => number;
   /** solid places the text must leave alone (rims that hold the lamp's hardware, the outer edge); a strip also stops at the frame */
   solid: (x: number, y: number, strip: boolean) => boolean;
 }
+
+/** how far left a box reaches where the shade narrows to `s` (never short of it when it lies to the right) */
+const reach = (x: number, s: number) => (x < 0 ? x / s : x);
 
 /** sets the texts into a lithophane's thickness map, in order: later ones lie on top */
 export function applyLithoTexts(m: MachGrid, items: LithoText[], fields: Map<string, TextField>, o: LithoTextOpts): void {
@@ -122,16 +129,19 @@ export function applyLithoTexts(m: MachGrid, items: LithoText[], fields: Map<str
     const bx0 = Math.min(...pts.map((q) => q[0])), bx1 = Math.max(...pts.map((q) => q[0]));
     const by0 = Math.min(...pts.map((q) => q[1])), by1 = Math.max(...pts.map((q) => q[1]));
     const more = edge + soft, strip = t.back === 'strip';
-    for (const spot of lithoTextSpots(t, { W, H, lamp: o.lamp, panels: o.panels, divider: o.divider })) {
-      const xa = strip ? spot.x0 : Math.max(spot.x0, spot.cx + bx0 - more), xb = strip ? spot.x1 : Math.min(spot.x1, spot.cx + bx1 + more);
+    for (const spot of lithoTextSpots(t, { W, H, lamp: o.lamp, panels: o.panels, divider: o.divider, scale: o.scale })) {
       const j0 = Math.max(0, Math.floor((spot.cy + by0 - more) / m.dy)), j1 = Math.min(m.ny - 1, Math.ceil((spot.cy + by1 + more) / m.dy));
+      const sc: number[] = [];
+      let sMin = 1;
+      for (let j = j0; j <= j1; j++) sMin = Math.min(sMin, (sc[j] = o.scale?.(j * m.dy) ?? 1));
+      const xa = strip ? spot.x0 : Math.max(spot.x0, spot.cx + reach(bx0 - more, sMin)), xb = strip ? spot.x1 : Math.min(spot.x1, spot.cx - reach(-bx1 - more, sMin));
       for (let i = Math.ceil(xa / m.dx - 1e-6); i * m.dx < xb + 1e-6; i++) {
         const col = o.lamp ? ((i % cols) + cols) % cols : i;
         if (col < 0 || col >= cols) continue;
         for (let j = j0; j <= j1; j++) {
           const y = j === m.ny - 1 ? H : j * m.dy;
           if (o.solid(col * m.dx, y, strip)) continue;
-          const px = i * m.dx - spot.cx, py = y - spot.cy;
+          const px = (i * m.dx - spot.cx) * sc[j], py = y - spot.cy;
           const lx = c * px + si * py, ly = -si * px + c * py;
           const d = sample(s, lx * s.f.pxPerMm + s.w / 2 - 0.5, s.h / 2 - ly * s.f.pxPerMm - 0.5);
           const k = j * m.nx + col;

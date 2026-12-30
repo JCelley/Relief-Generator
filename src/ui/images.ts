@@ -1,6 +1,7 @@
 import type { Grid } from '../core/grid';
 import type { RawInputs } from '../core/relief';
 import { findPlainBorder } from '../core/trim';
+import { around, perimeter, scaleAt, type LampShape } from '../core/lampShape';
 
 const lum = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
@@ -37,37 +38,80 @@ export async function photoLuminance(file: Blob, maxSide = 1024): Promise<RawInp
   return out;
 }
 
+/** where a picture lies on its panel: its middle from the panel's (fractions of the panel, right / down), and its size (1 = just covers the panel) */
+export interface Place {
+  x: number;
+  y: number;
+  zoom: number;
+}
+export const COVER: Readonly<Place> = { x: 0, y: 0, zoom: 1 };
+
 export interface LampImage {
   name: string;
   bmp: ImageBitmap;
   thumb: string;
+  place: Place;
+}
+
+/** a panel of the lamp laid flat (mm): `scale` = its width at a height 0..1 from the bottom, as a part of w; or a circle */
+export interface Panel {
+  w: number;
+  h: number;
+  scale: (v: number) => number;
+  round?: boolean;
+  /** a polygon in that circle instead, one side at the bottom */
+  sides?: number;
+}
+
+/** a placed picture's box on a W × H panel, from its top left */
+export function pictureBox(im: { width: number; height: number }, p: Place, W: number, H: number) {
+  const k = Math.max(W / im.width, H / im.height) * p.zoom, w = im.width * k, h = im.height * k;
+  return { x: W * (0.5 + p.x) - w / 2, y: H * (0.5 + p.y) - h / 2, w, h };
+}
+
+export async function loadLampImage(f: File): Promise<LampImage> {
+  const bmp = await createImageBitmap(f);
+  const s = 96 / Math.max(bmp.width, bmp.height);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * s));
+  c.height = Math.max(1, Math.round(bmp.height * s));
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  return { name: f.name, bmp, thumb: c.toDataURL('image/jpeg', 0.8), place: { ...COVER } };
+}
+
+/** a placed picture as brightness on a w × h pixel panel (row 0 = top) */
+export function panelLuminance(im: LampImage, w: number, h: number, W: number, H: number, fill: 'light' | 'dark'): Grid {
+  const c = new OffscreenCanvas(w, h), ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.fillStyle = fill === 'light' ? '#fff' : '#000';
+  ctx.fillRect(0, 0, w, h);
+  const b = pictureBox(im.bmp, im.place, W, H);
+  ctx.drawImage(im.bmp, (b.x * w) / W, (b.y * h) / H, (b.w * w) / W, (b.h * h) / H);
+  const px = ctx.getImageData(0, 0, w, h).data, data = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) data[i] = lum(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+  return { w, h, data };
 }
 
 /**
- * The pictures wrapped around a lamp shade, in order. Each one fills an equal slice of the
- * circumference (centre-cropped to the slice's shape).
+ * The pictures wrapped around a lamp shade, in order. Each one gets an equal slice of the
+ * circumference, or a side of a many-sided shade, and lies on it as placed (see placeDialog).
  */
 export class LampImages {
   list: LampImage[] = [];
   version = 0;
   /** `onMove`: pictures changed places (new place of picture k, or null when it was taken out) */
-  constructor(private host: HTMLElement, private onChange: () => void, private onMove: (to: (k: number) => number | null) => void = () => {}) {}
+  constructor(private host: HTMLElement, private onChange: () => void, private onMove: (to: (k: number) => number | null) => void = () => {}, private onAdjust: (k: number) => void = () => {}) {}
 
   async add(files: Iterable<File>) {
     for (const f of files) {
       if (!f.type.startsWith('image/')) continue;
-      const bmp = await createImageBitmap(f);
-      const s = 96 / Math.max(bmp.width, bmp.height);
-      const c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * s);
-      c.height = Math.round(bmp.height * s);
-      c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-      this.list.push({ name: f.name, bmp, thumb: c.toDataURL('image/jpeg', 0.8) });
+      this.list.push(await loadLampImage(f));
     }
     this.changed();
   }
 
-  private changed() {
+  /** the pictures or how they lie on their panels changed */
+  changed() {
     this.version++;
     this.render();
     this.onChange();
@@ -87,7 +131,14 @@ export class LampImages {
       const img = document.createElement('img');
       img.src = im.thumb;
       img.alt = im.name;
-      img.title = `${k + 1}. ${im.name}`;
+      img.title = `${k + 1}. ${im.name} (click to move or scale it)`;
+      img.addEventListener('click', () => this.onAdjust(k));
+      const adj = document.createElement('button');
+      adj.type = 'button';
+      adj.className = 'small';
+      adj.textContent = 'Adjust';
+      adj.title = 'Move and scale this picture on its panel';
+      adj.onclick = () => this.onAdjust(k);
       const bar = document.createElement('div');
       const btn = (label: string, title: string, fn: () => void, disabled = false) => {
         const b = document.createElement('button');
@@ -105,7 +156,7 @@ export class LampImages {
       const n = document.createElement('span');
       n.textContent = String(k + 1);
       n.className = 'lamp-n';
-      item.append(n, img, bar);
+      item.append(n, img, adj, bar);
       this.host.appendChild(item);
     });
   }
@@ -126,34 +177,45 @@ export class LampImages {
   }
 
   /**
-   * All pictures side by side as one luminance strip whose aspect matches the unrolled lamp
-   * (circumference π·D × height H). Row 0 = top.
+   * All panels side by side as one luminance strip with the proportions of the unrolled shade
+   * (widest circumference × length of the wall). Row 0 = top. Where the shade is narrower, less of
+   * each picture's sides shows, so nothing is squeezed. With fewer pictures than panels they start over.
    */
-  compose(diameter: number, height: number, pxPerMm = 4): Grid {
-    const n = this.list.length;
-    const W = Math.PI * diameter;
-    const h = Math.max(16, Math.min(1400, Math.round(height * pxPerMm)));
-    const w = Math.max(16, Math.min(8000, Math.round((h * W) / height)));
-    const c = new OffscreenCanvas(w, h);
-    const ctx = c.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, w, h);
-    for (let k = 0; k < n; k++) {
-      const bmp = this.list[k].bmp;
-      const x0 = Math.round((k * w) / n), x1 = Math.round(((k + 1) * w) / n);
-      const pw = x1 - x0;
-      // cover: centre-crop the picture to the slice's aspect
-      const sa = bmp.width / bmp.height, da = pw / h;
-      let sw = bmp.width, sh = bmp.height, sx = 0, sy = 0;
-      if (sa > da) { sw = bmp.height * da; sx = (bmp.width - sw) / 2; }
-      else { sh = bmp.width / da; sy = (bmp.height - sh) / 2; }
-      ctx.drawImage(bmp, sx, sy, sw, sh, x0, 0, pw, h);
+  compose(shape: LampShape, panels: number, over: boolean, fill: 'light' | 'dark', pxPerMm = 5): Grid {
+    const W = perimeter(shape.sides, shape.R), S = shape.S, n = panels;
+    const h = Math.max(16, Math.min(1400, Math.round(S * pxPerMm)));
+    const w = Math.max(16, Math.min(8000, Math.round((h * W) / S)));
+    const out: Grid = { w, h, data: new Float32Array(w * h) };
+    const read = (g: Grid, x: number, y: number) => {
+      x = Math.min(g.w - 1, Math.max(0, x));
+      y = Math.min(g.h - 1, Math.max(0, y));
+      const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, i1 = Math.min(g.w - 1, i + 1), j1 = Math.min(g.h - 1, j + 1), d = g.data;
+      return (d[j * g.w + i] * (1 - a) + d[j * g.w + i1] * a) * (1 - b) + (d[j1 * g.w + i] * (1 - a) + d[j1 * g.w + i1] * a) * b;
+    };
+    if (over) {
+      // seen from above, with distances from the tip as on the dome's surface; the front is at the bottom
+      const q = Math.min(1600, 2 * h), g = panelLuminance(this.list[0], q, q, 2 * S, 2 * S, fill);
+      for (let i = 0; i < w; i++) {
+        const [ux, uy] = around(shape.sides, (i + 0.5) / w), l = Math.hypot(ux, uy);
+        for (let j = 0; j < h; j++) {
+          const r = ((j + 0.5) / h) * (q / 2);
+          out.data[j * w + i] = read(g, q / 2 + (r * ux) / l - 0.5, q / 2 - (r * uy) / l - 0.5);
+        }
+      }
+      return out;
     }
-    const px = ctx.getImageData(0, 0, w, h).data;
-    const data = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) data[i] = lum(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
-    return { w, h, data };
+    const made = new Map<string, Grid>();
+    for (let k = 0; k < n; k++) {
+      const x0 = Math.round((k * w) / n), pw = Math.round(((k + 1) * w) / n) - x0, im = this.list[k % this.list.length];
+      const key = `${k % this.list.length}|${pw}`, g = made.get(key) ?? panelLuminance(im, pw, h, W / n, S, fill);
+      made.set(key, g);
+      for (let j = 0; j < h; j++) {
+        const s = shape.straight ? 1 : scaleAt(shape, (1 - (j + 0.5) / h) * S), row = j * w + x0;
+        if (s === 1) out.data.set(g.data.subarray(j * pw, (j + 1) * pw), row);
+        else for (let i = 0; i < pw; i++) out.data[row + i] = read(g, pw / 2 + (i + 0.5 - pw / 2) * s - 0.5, j);
+      }
+    }
+    return out;
   }
 }
 

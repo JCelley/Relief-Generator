@@ -4,6 +4,7 @@ import { minLithoRadius, type ReliefParams } from './params';
 import { applyLithoTexts } from './lithoText';
 import type { TextField } from './text';
 import { SHADE_GROOVE, wantsKit } from './lampKit';
+import { isDomeOver, lampColumns, lampShape, perimeter, scaleAt } from './lampShape';
 import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, mergeMeshes, upsideDown } from './mesh';
 
 /**
@@ -16,7 +17,7 @@ import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, m
  * is the inside circumference, and solid dividers separate the pictures. Texts go on last, over
  * frame and dividers.
  */
-export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, texts?: Map<string, TextField>): MachGrid {
+export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, texts?: Map<string, TextField>, lid?: LidEdges): MachGrid {
   const lamp = p.lithoShape === 'lamp';
   const L = normalizeRobust(luminance, 0.005, 0.995);
   const g = Math.max(0.05, p.lithoGamma);
@@ -26,34 +27,44 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, tex
     return 1 - Math.pow(a, g);
   });
   const { tMin, tMax } = lithoRange(p);
+  const shape = lamp ? lampShape(p) : null;
+  const W = shape ? perimeter(shape.sides, shape.R) : p.widthMm;
+  const spacing = Math.max(0.05, p.lithoGrid);
   const m = toMachiningGrid(dark, {
     ...p,
-    widthMm: lamp ? Math.PI * p.lampDiameter : p.widthMm,
+    widthMm: W,
     baseThickness: tMin,
     reliefHeight: tMax - tMin,
     invert: false,
     smoothing: 0,
-    gridSpacing: Math.max(0.05, p.lithoGrid),
+    gridSpacing: shape && (shape.sides || shape.dome) ? W / lampColumns(shape, spacing) : spacing,
   });
   const X = (i: number) => (i === m.nx - 1 ? m.widthMm : i * m.dx);
   const Y = (j: number) => (j === m.ny - 1 ? m.heightMm : j * m.dy);
+  const scales = shape && !shape.straight ? Float64Array.from({ length: m.ny }, (_, j) => scaleAt(shape, (Y(j) / m.heightMm) * shape.S)) : null;
+  const scale = scales ? (y: number) => scales[Math.min(m.ny - 1, Math.max(0, Math.round(y / m.dy)))] : undefined;
   const setTexts = (solid: (x: number, y: number, strip: boolean) => boolean) => {
-    if (p.lithoTexts?.length && texts) applyLithoTexts(m, p.lithoTexts, texts, { tMin, tMax, lamp, panels, divider: p.lampDivider, solid });
+    if (p.lithoTexts?.length && texts) applyLithoTexts(m, p.lithoTexts.filter((t) => !lamp || t.place !== 'lid'), texts, { scale, tMin, tMax, lamp, panels, divider: p.lampDivider, solid });
   };
-  if (lamp) {
+  if (lid) {
+    for (let j = 0; j < m.ny; j++)
+      for (let i = 0; i < m.nx; i++) m.z[j * m.nx + i] = lid.solid(X(i), Y(j)) ? tMax : (lid.flat ?? m.z[j * m.nx + i]);
+    setTexts(lid.keep);
+  } else if (shape) {
     // solid bands top and bottom, dividers between the pictures (the seam is one of them)
     // the band must hold the lip, the fitter's spokes, or the rims of the snap-on base and lid
     const band = Math.max(p.lithoBorder, lampRim(p));
     const n = Math.max(1, panels);
     const pw = m.widthMm / n;
+    const top = shape.dome ? Infinity : m.heightMm, div = isDomeOver(p) ? 0 : p.lampDivider / 2;
     for (let j = 0; j < m.ny; j++)
       for (let i = 0; i < m.nx; i++) {
         const x = X(i), y = Y(j);
-        const dPanel = Math.abs(x - Math.round(x / pw) * pw);
-        if (y < band || y > m.heightMm - band || (p.lampDivider > 0 && dPanel < p.lampDivider / 2)) m.z[j * m.nx + i] = tMax;
+        const dPanel = Math.abs(x - Math.round(x / pw) * pw) * (scales ? scales[j] : 1);
+        if (y < band || y > top - band || dPanel < div) m.z[j * m.nx + i] = tMax;
       }
     const rim = Math.max(lampRim(p), Math.min(1, p.lithoBorder));
-    setTexts((_, y) => y < rim || y > m.heightMm - rim);
+    setTexts((_, y) => y < rim || y > top - rim);
   } else {
     // solid frame following the outline (stiffens the plate, clean edge) and a ring round the hole
     const f = lithoOutline(p, m.widthMm, m.heightMm);
@@ -75,6 +86,13 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, tex
     if (v > zMax) zMax = v;
   }
   return { ...m, zMin, zMax };
+}
+
+/** a lamp lid's picture plate: its solid edge, what texts leave alone, and its thickness without a picture */
+export interface LidEdges {
+  solid: (x: number, y: number) => boolean;
+  keep: (x: number, y: number, strip: boolean) => boolean;
+  flat?: number;
 }
 
 /** height of the shade's rims that must stay solid for its hardware (mm) */
@@ -155,17 +173,27 @@ export function hasOutline(p: ReliefParams): boolean {
   return p.lithoShape === 'rounded' || p.lithoShape === 'oval' || p.lithoShape === 'heart' || p.lithoHole > 0;
 }
 
+/** the ring fitter is at the top (a dome has no opening there) */
+export const topFitter = (p: ReliefParams) => p.lampFitter === 'ring' && p.lampFitterEnd === 'top' && p.lampForm !== 'dome';
+/** height of the shade made from a grid, whose own height is the length of the wall */
+export const lampHeightOf = (p: ReliefParams, m: MachGrid) => {
+  const s = lampShape(p);
+  return (s.H * m.heightMm) / s.S;
+};
+
 /**
  * Printable mesh of a lithophane grid. Flat shapes lie on their back (Z = 0, picture up); curved
  * ones and lamp shades stand upright (bottom edge at Z = 0) with the picture facing outward.
  */
 export function lithoMesh(m: MachGrid, p: ReliefParams): { mesh: Mesh; upright: boolean } {
   if (p.lithoShape === 'lamp') {
-    let mesh = lampMesh(m, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : []);
+    const shape = lampShape(p);
+    let mesh = lampMesh(m, shape, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : []);
     if (p.lampFitter === 'ring') {
       // the fitter is printed on the bed; a top fitter means printing the shade upside down
-      if (p.lampFitterEnd === 'top') mesh = upsideDown(mesh, m.heightMm);
-      mesh = mergeMeshes(mesh, fitterMesh(m.widthMm / (2 * Math.PI), p.lampHole));
+      const top = topFitter(p);
+      if (top) mesh = upsideDown(mesh, lampHeightOf(p, m));
+      mesh = mergeMeshes(mesh, fitterMesh(top ? shape.rt : shape.rb, p.lampHole, 3, shape.sides, top));
     }
     return { mesh, upright: true };
   }

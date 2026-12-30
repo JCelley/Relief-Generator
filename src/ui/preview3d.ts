@@ -14,6 +14,7 @@ const PART_LOOK: Record<PreviewPart['name'], THREE.MeshStandardMaterialParameter
   // a little glow of their own keeps the undersides readable in the raking light
   base: { color: 0x8a5a3a, roughness: 0.75, metalness: 0, emissive: 0x8a5a3a, emissiveIntensity: 0.22 },
   lid: { color: 0x8a5a3a, roughness: 0.75, metalness: 0, emissive: 0x8a5a3a, emissiveIntensity: 0.22 },
+  lidPic: { color: 0xd9d4cc, roughness: 0.95, metalness: 0 },
   puck: { color: 0xc9ccd1, roughness: 0.4, metalness: 0.6 },
   lens: { color: 0xfff3d6, roughness: 0.6, metalness: 0, emissive: 0xffd9a0, emissiveIntensity: 0.9 },
   foot: { color: 0x5b4334, roughness: 0.75, metalness: 0, emissive: 0x5b4334, emissiveIntensity: 0.22 },
@@ -130,6 +131,7 @@ export class ReliefPreview {
       this.lithoTop.material = lit ? this.backlitMat : this.material;
     }
     if (this.lithoRest) this.lithoRest.material = lit ? this.edgeMat : this.material;
+    for (const { name, mesh } of this.parts) if (name === 'lidPic') mesh.material = lit ? this.backlitMat : this.material;
     // light: mid grey so dark thick areas, edges and the brown wood finish stand out
     const bg = this.backdrop === 'light' ? (lit ? 0x474c53 : 0x5f646b) : lit ? 0x0c0c0d : 0x1b1c1e;
     this.scene.background = new THREE.Color(bg);
@@ -322,7 +324,7 @@ export class ReliefPreview {
       mesh.geometry.dispose();
     }
     this.kitBox = null;
-    this.parts = parts.map(({ name, pos, idx, still }) => {
+    this.parts = parts.map(({ name, pos, idx, still, h, range }) => {
       const p = new Float32Array(pos.length);
       for (let k = 0; k < pos.length; k += 3) {
         p[k] = pos[k];
@@ -332,10 +334,19 @@ export class ReliefPreview {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(p, 3));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
-      const geom = toCreasedNormals(g, Math.PI / 7);
+      if (h && range) {
+        const col = new Float32Array(h.length * 3);
+        for (let k = 0; k < h.length; k++) {
+          const b = backlitBrightness(h[k], range[0], range[1]);
+          col.set([b, b * 0.93, b * 0.8], 3 * k);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        g.computeVertexNormals();
+      }
+      const geom = h ? g : toCreasedNormals(g, Math.PI / 7);
       geom.computeBoundingBox();
       const b = geom.boundingBox!;
-      this.kitBox ??= { lo: Infinity, hi: -Infinity };
+      this.kitBox ??= { lo: -this.shadeSize.h / 2, hi: this.shadeSize.h / 2 };
       this.kitBox.lo = Math.min(this.kitBox.lo, b.min.y);
       this.kitBox.hi = Math.max(this.kitBox.hi, b.max.y);
       this.shadeSize.w = Math.max(this.shadeSize.w, b.max.x - b.min.x);
@@ -354,16 +365,17 @@ export class ReliefPreview {
     // pulled apart, the puck floats halfway between the base and the shade
     const spin = this.parts.some((p) => p.name === 'foot');
     const lift = spin
-      ? { lid: 0.8 * gap, puck: -0.55 * gap, lens: -0.55 * gap, tray: -1.1 * gap, spacer: -1.5 * gap, base: -2 * gap, bearing: -2.7 * gap, foot: -3.3 * gap }
-      : { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap, tray: 0, spacer: 0, bearing: 0, foot: 0 };
+      ? { lid: 0.8 * gap, lidPic: 0.8 * gap, puck: -0.55 * gap, lens: -0.55 * gap, tray: -1.1 * gap, spacer: -1.5 * gap, base: -2 * gap, bearing: -2.7 * gap, foot: -3.3 * gap }
+      : { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap, lidPic: gap, tray: 0, spacer: 0, bearing: 0, foot: 0 };
     const lowest = spin ? lift.foot : lift.base;
-    const mid = on ? (on.lo + lowest + on.hi + lift.lid) / 2 : 0;
+    const highest = this.parts.some((p) => p.name === 'lid') ? lift.lid : 0; // a dome has none
+    const mid = on ? (on.lo + lowest + on.hi + highest) / 2 : 0;
     for (const { name, mesh } of this.parts) {
       mesh.visible = Boolean(on);
       mesh.position.y = lift[name] - mid;
     }
     for (const m of [this.lithoTop, this.lithoRest]) if (m) m.position.y = -mid;
-    if (this.kitBox) this.size = { ...this.size, w: this.shadeSize.w, h: on ? on.hi + lift.lid - on.lo - lowest : this.shadeSize.h };
+    if (this.kitBox) this.size = { ...this.size, w: this.shadeSize.w, h: on ? on.hi + highest - on.lo - lowest : this.shadeSize.h };
   }
 
   setKitView(v: KitView) {
