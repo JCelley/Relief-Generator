@@ -12,7 +12,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SKATE_PACK, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
 import { placeDialog } from './placeDialog';
 import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
@@ -728,6 +728,7 @@ function updateSpinSteps() {
     p.append(`${what} to order: `, a, ` (Amazon item ${item.asin})${note}`);
     return p;
   };
+  const bearings = skate ? [order('Bearings', SKATE_PACK, `. One lamp takes ${b.count}; any other 608s fit too.`)] : [];
   const screws = order('Screws', SCREW_PACK, `. One lamp takes ${b.screws}; any others with a head up to 6.5 mm wide fit too, but not countersunk ones.`);
   const feet = order('Rubber feet', RUBBER_FEET, `, ${RUBBER_FEET.diameter} × ${RUBBER_FEET.height} mm. One lamp takes ${RUBBER_FEET.count}; any others this size fit too.`);
   const list = document.createElement('ol');
@@ -743,7 +744,7 @@ function updateSpinSteps() {
     li.textContent = step;
     list.append(li);
   }
-  box.replaceChildren(title, screws, feet, list);
+  box.replaceChildren(title, ...bearings, screws, feet, list);
 }
 
 function toolInfo(s: ReliefStats): string {

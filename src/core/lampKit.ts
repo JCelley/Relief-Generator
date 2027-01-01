@@ -43,6 +43,13 @@ export const SCREW_PACK = {
   url: 'https://www.amazon.com/dp/B07ML9VHRT',
 } as const;
 
+/** a pack of 608 skate bearings to order */
+export const SKATE_PACK = {
+  name: '608ZZ metal-shielded ball bearings, 8 × 22 × 7 mm, 10 pieces',
+  asin: 'B07DZDLB3N',
+  url: 'https://www.amazon.com/dp/B07DZDLB3N',
+} as const;
+
 /** stick-on rubber feet the pockets under the spinning base's foot are made for */
 export const RUBBER_FEET = {
   name: 'llxieym Clear Rubber Feet, 300 pieces',
