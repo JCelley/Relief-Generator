@@ -50,6 +50,11 @@ describe('spinning lamp base', () => {
     // whatever way it is turned, the turntable stays clear of all that stands still
     const still = wasm.Manifold.union([foot, spacer, tray, puck]);
     for (const deg of [0, 13, 31, 45, 77]) expect(turn.rotate(0, 0, deg).minGap(still, 3)).toBeGreaterThan(0.6);
+    // skate: prints rubbed on the foot with 1 mm between them
+    if (skate) {
+      expect(turn.minGap(foot, 3)).toBeGreaterThan(1.7);
+      expect(turn.boundingBox().min[2] - foot.boundingBox().min[2]).toBeCloseTo(7.26, 2);
+    }
     // it rests on the bearing's outer ring only, the clamped parts on the inner one only
     expect(hit(turn, bearing)).toBeLessThan(1);
     const rods = (r: number) => {
@@ -79,10 +84,17 @@ describe('spinning lamp base', () => {
       expect(tray.minGap(bearing, 10)).toBeLessThan(6);
       expect(foot.subtract(inner).minGap(bearing.subtract(rods(9)), 3)).toBeGreaterThan(0.5);
     }
-    const a = skate ? Math.PI / 6 : Math.PI / 4;
-    const screw = wasm.Manifold.cylinder(200, 1.5, 1.5, 32, true).translate(20.5 * Math.cos(a), 20.5 * Math.sin(a), 0);
-    expect(hit(screw, tray) + hit(screw, spacer)).toBe(0);
-    expect(hit(screw, foot)).toBeGreaterThan(8);
+    const tray0 = tray.boundingBox().min[2];
+    for (const deg of skate ? [30, 150, 270] : [45, 135, 225, 315]) {
+      const at = (m: Manifold) => m.translate(20.5, 0, 0).rotate(0, 0, deg);
+      const screw = at(wasm.Manifold.cylinder(200, 1.5, 1.5, 32, true));
+      expect(hit(screw, tray) + hit(screw, spacer)).toBe(0);
+      expect(hit(screw, foot)).toBeGreaterThan(8);
+      // plastic all round under its head, and a 16 mm screw stays above the table and the foot's air path
+      const seat = at(wasm.Manifold.cylinder(1.4, 2.8, 2.8, 32).subtract(wasm.Manifold.cylinder(1.4, 1.8, 1.8, 32))).translate(0, 0, tray0 + 0.1);
+      expect(hit(seat, tray) / seat.volume()).toBeGreaterThan(0.99);
+      expect(tray0 + 1.6 - 16 - foot.boundingBox().min[2]).toBeGreaterThan(skate ? 2.2 : 1);
+    }
     // the cord's plug (16 × 20 mm) drops from the tray down through the foot
     const plug = wasm.Manifold.cube([16, 20, 60], true).translate(0, 0, -20);
     expect(hit(plug, wasm.Manifold.union([foot, spacer, tray, bearing]))).toBe(0);

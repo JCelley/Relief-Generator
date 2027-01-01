@@ -583,6 +583,7 @@ function syncOutputs(force = false) {
   $('expBase').title = isSpinKit(params)
     ? 'The part that turns: sits on the ball bearing and clicks into the bottom of the shade.'
     : 'Lamp base: holds the puck light and clicks into the bottom of the shade. Sized to the lamp diameter and the puck light.';
+  updateSpinSteps();
   $('expFit').textContent = params.lampBearing === '608' ? 'Bearing test STL' : 'Bearing test + spacer STL';
   $('puckNote').hidden = $('kitCtl').hidden = !wantsKit(params);
   $('presetRow').hidden = litho;
@@ -708,6 +709,30 @@ function kitInfo(): string {
 
 const toBuy = (b: (typeof BEARINGS)[keyof typeof BEARINGS]) =>
   `\nto buy: ${b.count} × ${b.name} bearing (${b.bore} × ${b.od} × ${b.width} mm), ${b.screws} × ${SPIN_SCREWS}`;
+
+/** how a spinning base goes together, next to its export buttons: without the screws only the cord holds the foot on */
+function updateSpinSteps() {
+  const box = $('spinSteps'), show = isSpinKit(params), key = show ? params.lampBearing : '';
+  box.hidden = !show;
+  if (!show || box.dataset.key === key) return;
+  box.dataset.key = key;
+  const b = BEARINGS[params.lampBearing], skate = b.count > 1;
+  const title = document.createElement('b');
+  title.textContent = `Needs ${b.screws} × ${SPIN_SCREWS}: they hold the lamp together.`;
+  const list = document.createElement('ol');
+  for (const step of [
+    skate ? 'Drop a bearing onto each post of the foot and set the turntable on top.' : "Put the bearing on the foot's hub, the turntable over it, and the spacer on the hub.",
+    `Feed the cord's plug down through the tray${skate ? '' : ', spacer'} and foot, with the cord channels of tray and foot on the same side.`,
+    `Drive the ${b.screws} screws down through the tray floor into the foot until snug. They cut their own thread.`,
+    'Lay the cord in its groove, click the puck light in over the screws, and press the cord into the channel under the foot.',
+    'Click on the shade and lid.',
+  ]) {
+    const li = document.createElement('li');
+    li.textContent = step;
+    list.append(li);
+  }
+  box.replaceChildren(title, list);
+}
 
 function toolInfo(s: ReliefStats): string {
   if (params.mode !== 'relief' || s.missedFrac === undefined) return '';

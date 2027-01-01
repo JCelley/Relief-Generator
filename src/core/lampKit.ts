@@ -78,6 +78,8 @@ const BEAR0 = 6.3; // bearing's lower face
 const BEAR1 = BEAR0 + BEARING.width;
 const TURN0 = 6.5; // turntable's lower face
 const CONE0 = BEAR1 - 0.4; // 45° cone that sits on the outer ring's rounded edge
+/** skate: bearings, hub and all above them sit this much higher, or the turntable can rub on the foot */
+const SKATE_UP = 0.76;
 const SKATE_R = 27; // the rollers' centres: leaves a 26 mm hole for the cord's plug
 /** the turntable's pocket (loose: the cone above it does the centring) and hole (clear of the bearing's shield) */
 const RACE = {
@@ -113,6 +115,8 @@ export interface KitDims {
   /** the base has a bearing: the shade and lid turn by hand */
   spin: boolean;
   bearing: ReliefParams['lampBearing'];
+  /** added to the heights above the foot's plate (BEAR0 to TRAY0) */
+  up: number;
   /** many-sided shade: its number of sides (0 = round) */
   sides: number;
   /** clearance each side of the shade */
@@ -160,14 +164,15 @@ export function kitDims(p: ReliefParams): KitDims {
   // the lit face ends up 0.11 mm above the deck; a thin puck gets a thicker floor instead of a
   // lower base, so the fingers keep their length
   const spin = isSpinKit(p);
-  const floor = spin ? TRAY0 + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
+  const up = spin && p.lampBearing === '608' ? SKATE_UP : 0;
+  const floor = spin ? TRAY0 + up + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
   const deck = floor + puckH - 0.11;
   return {
-    spin, bearing: p.lampBearing, puckR, puckH, floor, deck,
+    spin, bearing: p.lampBearing, up, puckR, puckH, floor, deck,
     sides, gap: clip.gap, bottom: end(s.rb, false), top: s.dome ? null : end(s.rt, true),
     shadeH: p.lampHeight, lidStyle: p.lampLid,
     baseTop: deck + KIT_GRIP,
-    armT: armThickness(puckR, spin ? deck - TRAY0 : deck),
+    armT: armThickness(puckR, spin ? deck - TRAY0 - up : deck),
     total: deck + p.lampHeight + (s.dome ? t : LID_H - KIT_GRIP),
   };
 }
@@ -317,7 +322,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
 
   // ---- base ------------------------------------------------------------------------------------
   // z of the turntable or the base: from its own underside; the puck's holder likewise
-  const lift = d.spin ? TURN0 : 0;
+  const lift = d.spin ? TURN0 + d.up : 0;
   const T = d.baseTop - lift, seatZ = d.deck - lift;
   const grip = d.spin ? 12 : 4.5; // height of the upright band at the bottom
   const a: Pt = [B0.r - 1.5, grip + 1.5], b: Pt = [B0.rimR, seatZ - 1];
@@ -339,7 +344,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     k(ringOf(outR + SLOT, inR - 1.2).intersect(wedge(66, 68, big))),
     k(ringOf(inR, inR - 1.2).intersect(wedge(24, 68, big))),
   ]));
-  const holder0 = d.spin ? TRAY0 : 0;
+  const holder0 = d.spin ? TRAY0 + d.up : 0;
   const floor = d.floor - holder0, deck = d.deck - holder0;
   const topP = floor + d.puckH, pr = d.puckR;
   const hook: Pt[] = [
@@ -410,14 +415,14 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     const atScrews = (r: number, z0: number, z1: number) => around(BEARINGS[d.bearing].screws, (i) => k(prism(k(circle(r).translate(SCREW_R, 0)), z0, z1).rotate(0, 0, screwDeg(i))));
     // foot: a plate with a tube through the bearing; the shoulder lifts the inner ring only
     const atRollers = (f: () => Manifold) => around(3, (i) => k(k(f().translate(SKATE_R, 0, 0)).rotate(0, 0, 90 + 120 * i)));
-    const fr = B0.r - 2, hubTop = skate ? TRAY0 : BEAR1 - 0.4;
+    const fr = B0.r - 2, hubTop = skate ? TRAY0 + d.up : BEAR1 - 0.4, post0 = BEAR0 + d.up, post1 = BEAR1 + d.up;
     const plate: Pt[] = [[0, 0], [fr - 0.6, 0], [fr, 0.6], [fr, FOOT - 1], [fr - 1, FOOT]];
     // skate: the hub is scooped out around the rollers, which sit on shouldered posts
     const footBody = skate
       ? k(MF.union([
           turned([...plate, [0, FOOT]]),
           k(prism(circle(24.5), 1, hubTop).subtract(k(MF.union(atRollers(() => prism(circle(SKATE.od / 2 + 0.7), FOOT, hubTop + over)))))),
-          ...atRollers(() => turned([[0, 1], [5.5, 1], [5.5, BEAR0], [3.93, BEAR0], [3.93, BEAR1 - 1], [3.43, BEAR1 - 0.5], [0, BEAR1 - 0.5]])),
+          ...atRollers(() => turned([[0, 1], [5.5, 1], [5.5, post0], [3.93, post0], [3.93, post1 - 1], [3.43, post1 - 0.5], [0, post1 - 0.5]])),
         ]))
       : turned([
       ...plate, [CLAMP_R, FOOT], [CLAMP_R, BEAR0], [HUB_R, BEAR0], [HUB_R, hubTop - 0.6], [HUB_R - 0.6, hubTop], [0, hubTop],
@@ -532,12 +537,12 @@ export function joinLid(wasm: ManifoldToplevel, lid: Mesh, plate: Mesh): Mesh {
 /** heights of the parts on the assembled lamp, with the shade's bottom edge at 0 */
 export function kitPlacement(d: KitDims) {
   return {
-    base: (d.spin ? TURN0 : 0) - d.deck,
+    base: (d.spin ? TURN0 + d.up : 0) - d.deck,
     puck: d.floor - d.deck,
     lid: d.shadeH - KIT_GRIP,
     foot: -d.deck,
-    bearing: BEAR0 - d.deck,
-    spacer: BEAR1 - d.deck,
-    tray: TRAY0 - d.deck,
+    bearing: BEAR0 + d.up - d.deck,
+    spacer: BEAR1 + d.up - d.deck,
+    tray: TRAY0 + d.up - d.deck,
   };
 }

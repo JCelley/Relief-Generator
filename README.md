@@ -186,7 +186,11 @@ To buy for the 6810ZZ: one **6810ZZ** bearing (also sold as 61810-2Z; 50 mm insi
 
 With **skate bearings** you need three 608s (8 mm inside, 22 mm outside, 7 mm thick) and three M3 × 16 screws. There is no spacer: drop a bearing onto each post of the foot, set the turntable on top, and screw the tray straight to the foot. The bearing test then spins like the real thing, so try it with your bearings in. The turntable rolls on its printed cone, so sand down any seam bump you feel there.
 
-The shade must be at least 93 mm inside for the 3DZWMAN puck, and the puck at least 52 mm across. Picked up by the lid, the turntable rises about 1 mm and catches under the tray, so the whole lamp comes along. If new bearings feel stiff, that is their grease: rinse it out with degreaser and add a drop of light oil. Neither version has been printed yet.
+**Don't leave out the screws**, with either bearing: they trap the turntable between tray and foot. Without them only the cord holds the foot on.
+
+Reprinting a skate-bearing lamp from before January 2027: the foot now holds the bearings 0.76 mm (0.03") higher, to keep the turntable from rubbing on it. Only the **Foot** needs reprinting; all other parts stay the same.
+
+The shade must be at least 93 mm inside for the 3DZWMAN puck, and the puck at least 52 mm across. Picked up by the lid, the turntable rises about 1 mm and catches under the tray, so the whole lamp comes along. If new bearings feel stiff, that is their grease: rinse it out with degreaser and add a drop of light oil. The skate version has been printed and turns; its taller foot and the 6810ZZ version have not been printed yet.
 
 Use an LED bulb: PLA softens at about 60 °C. **Spin** in the 3D view turns the lamp about its axis at the set **rpm**. **Animate (strobe)** simulates a strobe light that flashes each time the next picture faces you, so the pictures play like a flip book (pictures per second = rpm × pictures ÷ 60; about 10–12 looks smooth). In real life that needs a strobe synced to the turntable (or a zoetrope with slits); under steady light the pictures just slide past. It is exported standing up, ready to print without supports.
 
