@@ -12,7 +12,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { BEARINGS, PUCK_LIGHT, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
 import { placeDialog } from './placeDialog';
 import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
@@ -719,19 +719,26 @@ function updateSpinSteps() {
   const b = BEARINGS[params.lampBearing], skate = b.count > 1;
   const title = document.createElement('b');
   title.textContent = `Needs ${b.screws} × ${SPIN_SCREWS}: they hold the lamp together.`;
+  const feet = document.createElement('p'), a = document.createElement('a');
+  a.href = RUBBER_FEET.url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = RUBBER_FEET.name;
+  feet.append('Rubber feet to order: ', a, ` (Amazon item ${RUBBER_FEET.asin}), ${RUBBER_FEET.diameter} × ${RUBBER_FEET.height} mm. One lamp takes ${RUBBER_FEET.count}; any others this size fit too.`);
   const list = document.createElement('ol');
   for (const step of [
     skate ? 'Drop a bearing onto each post of the foot and set the turntable on top.' : "Put the bearing on the foot's hub, the turntable over it, and the spacer on the hub.",
     `Feed the cord's plug down through the tray${skate ? '' : ', spacer'} and foot, with the cord channels of tray and foot on the same side.`,
     `Drive the ${b.screws} screws down through the tray floor into the foot until snug. They cut their own thread.`,
     'Lay the cord in its groove, click the puck light in over the screws, and press the cord into the channel under the foot.',
+    `Wipe the ${RUBBER_FEET.count} round pockets under the foot clean and press a rubber foot into each.`,
     'Click on the shade and lid.',
   ]) {
     const li = document.createElement('li');
     li.textContent = step;
     list.append(li);
   }
-  box.replaceChildren(title, list);
+  box.replaceChildren(title, feet, list);
 }
 
 function toolInfo(s: ReliefStats): string {

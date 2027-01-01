@@ -36,6 +36,18 @@ const BEARING = BEARINGS['6810'], SKATE = BEARINGS['608'];
 /** screws that hold the spinning base together */
 export const SPIN_SCREWS = 'M3×16 pan-head or socket-head screws';
 
+/** stick-on rubber feet the pockets under the spinning base's foot are made for */
+export const RUBBER_FEET = {
+  name: 'llxieym Clear Rubber Feet, 300 pieces',
+  asin: 'B073W1B3G1',
+  url: 'https://www.amazon.com/dp/B073W1B3G1',
+  diameter: 8.5,
+  height: 2.5,
+  count: 4,
+} as const;
+/** their pockets: [diameter, depth]; the feet stand out 1.7 mm, more than a thin foot warps */
+const FEET_POCKET = [RUBBER_FEET.diameter + 0.7, 0.8] as const;
+
 /** groove inside each end of the shade: [depth into the wall, distance from the end], end first */
 export const SHADE_GROOVE: readonly [number, number][] = [[0, 0.55], [0.8, 1.6], [0.8, 2.0], [0, 3.05]];
 /** solid band the shade needs at each end: as deep as it sits in the base and the lid */
@@ -437,6 +449,8 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
         ...atScrews(1.35, 1, hubTop + over),
         prism(rect(2 * out, 10, 0, 0), -over, 2.2), // air path
         prism(rect(CORD_W, out, 0, out / 2), -over, 3.6),
+        // rubber feet near the edge, between the cord and the air path
+        ...around(RUBBER_FEET.count, (i) => k(prism(k(circle(FEET_POCKET[0] / 2).translate(fr - 8, 0)), -over, FEET_POCKET[1]).rotate(0, 0, 45 + 90 * i))),
       ],
       // nibs that keep the cord in its channel
       cordY.flatMap((y) => [-1, 1].map((s) => prism(rect(0.9, 4, s * (CORD_W / 2 + 0.05), y), 0, 0.8))),

@@ -186,6 +186,8 @@ To buy for the 6810ZZ: one **6810ZZ** bearing (also sold as 61810-2Z; 50 mm insi
 
 With **skate bearings** you need three 608s (8 mm inside, 22 mm outside, 7 mm thick) and three M3 × 16 screws. There is no spacer: drop a bearing onto each post of the foot, set the turntable on top, and screw the tray straight to the foot. The bearing test then spins like the real thing, so try it with your bearings in. The turntable rolls on its printed cone, so sand down any seam bump you feel there.
 
+**Rubber feet**: the foot has four shallow pockets underneath for stick-on feet of 8.5 × 2.5 mm, such as [llxieym Clear Rubber Feet, 300 pieces](https://www.amazon.com/dp/B073W1B3G1) (Amazon item B073W1B3G1). They stand out 1.7 mm, so the lamp doesn't slide or rock if the foot warped a little. To keep it flat, print the foot in the middle of the bed with a brim.
+
 **Don't leave out the screws**, with either bearing: they trap the turntable between tray and foot. Without them only the cord holds the foot on.
 
 Reprinting a skate-bearing lamp from before January 2027: the foot now holds the bearings 0.76 mm (0.03") higher, to keep the turntable from rubbing on it. Only the **Foot** needs reprinting; all other parts stay the same.

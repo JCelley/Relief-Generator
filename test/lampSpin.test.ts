@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import loadManifold, { type Manifold, type ManifoldToplevel } from 'manifold-3d';
 import { DEFAULT_PARAMS, type ReliefParams } from '../src/core/params';
-import { buildKit, kitDims, kitIssue, kitPlacement, kitProblem, minKitDiameter, moved, PUCK_LIGHT } from '../src/core/lampKit';
+import { buildKit, kitDims, kitIssue, kitPlacement, kitProblem, minKitDiameter, moved, PUCK_LIGHT, RUBBER_FEET } from '../src/core/lampKit';
 import type { Mesh } from '../src/core/mesh';
 
 const lamp = (o: Partial<ReliefParams> = {}): ReliefParams => ({
@@ -94,6 +94,18 @@ describe('spinning lamp base', () => {
       const seat = at(wasm.Manifold.cylinder(1.4, 2.8, 2.8, 32).subtract(wasm.Manifold.cylinder(1.4, 1.8, 1.8, 32))).translate(0, 0, tray0 + 0.1);
       expect(hit(seat, tray) / seat.volume()).toBeGreaterThan(0.99);
       expect(tray0 + 1.6 - 16 - foot.boundingBox().min[2]).toBeGreaterThan(skate ? 2.2 : 1);
+    }
+    // rubber feet drop into closed pockets under the foot, stand out and leave a solid floor above
+    const fr = d.bottom.r - 2, z0 = foot.boundingBox().min[2], ring = (r0: number, r1: number, h: number) =>
+      wasm.Manifold.cylinder(h, r1, r1, 48).subtract(wasm.Manifold.cylinder(h, r0, r0, 48));
+    for (const deg of [45, 135, 225, 315]) {
+      const at = (m: Manifold, z: number) => m.translate(fr - 8, 0, z0 + z).rotate(0, 0, deg);
+      const pad = at(wasm.Manifold.cylinder(RUBBER_FEET.height, RUBBER_FEET.diameter / 2, RUBBER_FEET.diameter / 2, 48), 0.8 - RUBBER_FEET.height);
+      expect(hit(pad, foot)).toBeLessThan(0.01);
+      expect(hit(pad.translate(0, 0, 0.2), foot)).toBeGreaterThan(10);
+      const wall = at(ring(4.7, 5.9, 0.7), 0.05), floor = at(wasm.Manifold.cylinder(3.5, 5, 5, 48), 0.85);
+      expect(hit(wall, foot) / wall.volume()).toBeGreaterThan(0.99);
+      expect(hit(floor, foot) / floor.volume()).toBeGreaterThan(0.99);
     }
     // the cord's plug (16 × 20 mm) drops from the tray down through the foot
     const plug = wasm.Manifold.cube([16, 20, 60], true).translate(0, 0, -20);
