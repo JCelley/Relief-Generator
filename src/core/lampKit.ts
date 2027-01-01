@@ -36,6 +36,13 @@ const BEARING = BEARINGS['6810'], SKATE = BEARINGS['608'];
 /** screws that hold the spinning base together */
 export const SPIN_SCREWS = 'M3×16 pan-head or socket-head screws';
 
+/** a pack of those screws to order */
+export const SCREW_PACK = {
+  name: 'uxcell M3×16 Phillips pan-head screws, stainless, 100 pieces',
+  asin: 'B07ML9VHRT',
+  url: 'https://www.amazon.com/dp/B07ML9VHRT',
+} as const;
+
 /** stick-on rubber feet the pockets under the spinning base's foot are made for */
 export const RUBBER_FEET = {
   name: 'llxieym Clear Rubber Feet, 300 pieces',

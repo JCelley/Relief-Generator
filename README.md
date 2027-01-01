@@ -188,7 +188,7 @@ With **skate bearings** you need three 608s (8 mm inside, 22 mm outside, 7 mm th
 
 **Rubber feet**: the foot has four shallow pockets underneath for stick-on feet of 8.5 × 2.5 mm, such as [llxieym Clear Rubber Feet, 300 pieces](https://www.amazon.com/dp/B073W1B3G1) (Amazon item B073W1B3G1). They stand out 1.7 mm, so the lamp doesn't slide or rock if the foot warped a little. To keep it flat, print the foot in the middle of the bed with a brim.
 
-**Don't leave out the screws**, with either bearing: they trap the turntable between tray and foot. Without them only the cord holds the foot on.
+**Screws**: for example [uxcell M3×16 Phillips pan-head screws, stainless, 100 pieces](https://www.amazon.com/dp/B07ML9VHRT) (Amazon item B07ML9VHRT). Others fit if the head is at most 6.5 mm wide and not countersunk. **Don't leave them out**, with either bearing: they trap the turntable between tray and foot. Without them only the cord holds the foot on.
 
 Reprinting a skate-bearing lamp from before January 2027: the foot now holds the bearings 0.76 mm (0.03") higher, to keep the turntable from rubbing on it. Only the **Foot** needs reprinting; all other parts stay the same.
 

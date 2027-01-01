@@ -12,7 +12,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
 import { placeDialog } from './placeDialog';
 import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
@@ -719,12 +719,17 @@ function updateSpinSteps() {
   const b = BEARINGS[params.lampBearing], skate = b.count > 1;
   const title = document.createElement('b');
   title.textContent = `Needs ${b.screws} × ${SPIN_SCREWS}: they hold the lamp together.`;
-  const feet = document.createElement('p'), a = document.createElement('a');
-  a.href = RUBBER_FEET.url;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  a.textContent = RUBBER_FEET.name;
-  feet.append('Rubber feet to order: ', a, ` (Amazon item ${RUBBER_FEET.asin}), ${RUBBER_FEET.diameter} × ${RUBBER_FEET.height} mm. One lamp takes ${RUBBER_FEET.count}; any others this size fit too.`);
+  const order = (what: string, item: { name: string; asin: string; url: string }, note: string) => {
+    const p = document.createElement('p'), a = document.createElement('a');
+    a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = item.name;
+    p.append(`${what} to order: `, a, ` (Amazon item ${item.asin})${note}`);
+    return p;
+  };
+  const screws = order('Screws', SCREW_PACK, `. One lamp takes ${b.screws}; any others with a head up to 6.5 mm wide fit too, but not countersunk ones.`);
+  const feet = order('Rubber feet', RUBBER_FEET, `, ${RUBBER_FEET.diameter} × ${RUBBER_FEET.height} mm. One lamp takes ${RUBBER_FEET.count}; any others this size fit too.`);
   const list = document.createElement('ol');
   for (const step of [
     skate ? 'Drop a bearing onto each post of the foot and set the turntable on top.' : "Put the bearing on the foot's hub, the turntable over it, and the spacer on the hub.",
@@ -738,7 +743,7 @@ function updateSpinSteps() {
     li.textContent = step;
     list.append(li);
   }
-  box.replaceChildren(title, feet, list);
+  box.replaceChildren(title, screws, feet, list);
 }
 
 function toolInfo(s: ReliefStats): string {
