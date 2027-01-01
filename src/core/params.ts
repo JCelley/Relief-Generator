@@ -206,6 +206,12 @@ export interface ReliefParams {
   lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring';
   /** spinning base: one 6810 ring, or three 608 skate bearings as rollers */
   lampBearing: '6810' | '608';
+  /** spinning base on skate bearings: turned by hand, or by a small gear motor in a box under the foot */
+  lampTurn: 'hand' | 'motor';
+  /** that motor as measured (mm): its shaft's thickness and distance from the middle of the body, and the thickness of its two ears */
+  motorShaft: number;
+  motorOffset: number;
+  motorEar: number;
   /** how tightly base and lid click into the shade */
   lampClip: 'loose' | 'snug' | 'tight';
   /** lid: pattern of its openings, or a lithophane picture / text with small vents round it */
@@ -339,6 +345,10 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lampLip: 8,
   lampFitter: 'none',
   lampBearing: '6810',
+  lampTurn: 'hand',
+  motorShaft: 5,
+  motorOffset: 8,
+  motorEar: 3,
   lampClip: 'snug',
   lampLid: 'sunburst',
   puckDiameter: 59.52,

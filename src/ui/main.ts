@@ -12,7 +12,7 @@ import { maskQuality } from '../core/maskQuality';
 import { MASK_MODELS } from '../models/infer';
 import { ReliefPreview, Finish, type KitView } from './preview3d';
 import { backlitBrightness } from '../core/litho';
-import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SKATE_PACK, SPIN_SCREWS, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
+import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SKATE_PACK, SPIN_SCREWS, MOTOR, MOTOR_CORD, TIRE, TIRE_PACK, USB_SPLITTER, isMotorKit, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
 import { placeDialog } from './placeDialog';
 import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
@@ -559,6 +559,8 @@ function syncOutputs(force = false) {
     if (spinOpt) spinOpt.disabled = spinOpt.hidden = poly;
     const snap = wantsKit(params);
     vis('lampBearing', isSpinKit(params));
+    vis('lampTurn', isSpinKit(params) && params.lampBearing === '608');
+    for (const k of ['motorShaft', 'motorOffset', 'motorEar'] as const) vis(k, isMotorKit(params));
     vis('lampClip', snap);
     vis('lampLid', snap && form !== 'dome');
     vis('puckDiameter', snap);
@@ -708,17 +710,18 @@ function kitInfo(): string {
 }
 
 const toBuy = (b: (typeof BEARINGS)[keyof typeof BEARINGS]) =>
-  `\nto buy: ${b.count} × ${b.name} bearing (${b.bore} × ${b.od} × ${b.width} mm), ${b.screws} × ${SPIN_SCREWS}`;
+  `\nto buy: ${b.count} × ${b.name} bearing (${b.bore} × ${b.od} × ${b.width} mm), ${b.screws + (isMotorKit(params) ? 5 : 0)} × ${SPIN_SCREWS}`;
 
 /** how a spinning base goes together, next to its export buttons: without the screws only the cord holds the foot on */
 function updateSpinSteps() {
-  const box = $('spinSteps'), show = isSpinKit(params), key = show ? params.lampBearing : '';
+  const box = $('spinSteps'), show = isSpinKit(params), motor = isMotorKit(params), key = show ? params.lampBearing + (motor ? 'motor' : '') : '';
   box.hidden = !show;
   if (!show || box.dataset.key === key) return;
   box.dataset.key = key;
   const b = BEARINGS[params.lampBearing], skate = b.count > 1;
   const title = document.createElement('b');
-  title.textContent = `Needs ${b.screws} × ${SPIN_SCREWS}: they hold the lamp together.`;
+  const screwCount = b.screws + (motor ? 5 : 0);
+  title.textContent = `Needs ${screwCount} × ${SPIN_SCREWS}: they hold the lamp together.`;
   const order = (what: string, item: { name: string; asin: string; url: string }, note: string) => {
     const p = document.createElement('p'), a = document.createElement('a');
     a.href = item.url;
@@ -729,22 +732,36 @@ function updateSpinSteps() {
     return p;
   };
   const bearings = skate ? [order('Bearings', SKATE_PACK, `. One lamp takes ${b.count}; any other 608s fit too.`)] : [];
-  const screws = order('Screws', SCREW_PACK, `. One lamp takes ${b.screws}; any others with a head up to 6.5 mm wide fit too, but not countersunk ones.`);
+  const screws = order('Screws', SCREW_PACK, `. One lamp takes ${screwCount}; any others with a head up to 6.5 mm wide fit too, but not countersunk ones.`);
   const feet = order('Rubber feet', RUBBER_FEET, `, ${RUBBER_FEET.diameter} × ${RUBBER_FEET.height} mm. One lamp takes ${RUBBER_FEET.count}; any others this size fit too.`);
+  const motors = motor ? [order('Motor', MOTOR, ', 5 V. One lamp takes 1. Measure yours and set the three motor sizes above before you print.')] : [];
+  if (motor) {
+    const p = document.createElement('p');
+    p.textContent = `Also: 1 × M3×10 screw for the wheel, and 2 small lever wire connectors.`;
+    motors.push(order('Motor cord', MOTOR_CORD, '. One lamp takes 1.'), order('Splitter', USB_SPLITTER, '. Lamp and motor then share one plug.'), order('O-ring for the wheel', TIRE_PACK, `. One lamp takes 1, ${TIRE[0]} mm inside and ${TIRE[1]} mm thick.`), p);
+  }
   const list = document.createElement('ol');
   for (const step of [
-    skate ? 'Drop a bearing onto each post of the foot and set the turntable on top.' : "Put the bearing on the foot's hub, the turntable over it, and the spacer on the hub.",
-    `Feed the cord's plug down through the tray${skate ? '' : ', spacer'} and foot, with the cord channels of tray and foot on the same side.`,
+    ...(motor ? [
+      "Screw the motor's two ears onto the holder with 2 of the screws, shaft up.",
+      "Feed the bare end of the motor's USB cable up through the hole in the box. Join its two wires to the motor's with the lever connectors, and plug it in to check that the motor turns (swap the two wires to turn the other way). Unplug it again.",
+      'Slide the holder onto the tall post in the box, with its thin spring bent over the short post so it pushes the motor outward.',
+      'Set the foot on the box with the shaft coming up through its slot and drive 3 screws down into the box. Their heads must not stick out of the foot.',
+      'Stretch the O-ring into the groove of the wheel, push the wheel onto the shaft and hold it with the M3×10 screw.',
+    ] : []),
+    motor ? 'Drop a bearing onto each post of the foot. Press the wheel inward with a finger while you lower the turntable over it.' : skate ? 'Drop a bearing onto each post of the foot and set the turntable on top.' : "Put the bearing on the foot's hub, the turntable over it, and the spacer on the hub.",
+    `Feed the cord's plug down through the tray${skate ? '' : ', spacer'}${motor ? ', foot and box' : ' and foot'}, with the cord channels of tray and ${motor ? 'box' : 'foot'} on the same side.`,
     `Drive the ${b.screws} screws down through the tray floor into the foot until snug. They cut their own thread.`,
-    'Lay the cord in its groove, click the puck light in over the screws, and press the cord into the channel under the foot.',
-    `Wipe the ${RUBBER_FEET.count} round pockets under the foot clean and press a rubber foot into each.`,
+    `Lay the cord in its groove, click the puck light in over the screws, and press ${motor ? 'both cords into the channels under the box' : 'the cord into the channel under the foot'}.`,
+    `Wipe the ${RUBBER_FEET.count} round pockets under the ${motor ? 'box' : 'foot'} clean and press a rubber foot into each.`,
     'Click on the shade and lid.',
+    ...(motor ? ['Put the splitter at the wall end: lamp and motor plug into it, and its one plug goes into the charger.'] : []),
   ]) {
     const li = document.createElement('li');
     li.textContent = step;
     list.append(li);
   }
-  box.replaceChildren(title, ...bearings, screws, feet, list);
+  box.replaceChildren(title, ...bearings, ...motors, screws, feet, list);
 }
 
 function toolInfo(s: ReliefStats): string {
@@ -1073,7 +1090,7 @@ function drawRelief(z: Float32Array, nx: number, ny: number, stats: ReliefStats)
 }
 
 // ---- photo loading -------------------------------------------------------------------------------
-const KIT_BUTTONS = ['expBase', 'expLid', 'expFoot', 'expTray', 'expFit'];
+const KIT_BUTTONS = ['expBase', 'expLid', 'expFoot', 'expTray', 'expFit', 'expBox', 'expDrive'];
 function setExportsEnabled(on: boolean) {
   // STEP and height maps are for CAM; a lithophane goes to the slicer as STL / 3MF
   const litho = params.mode === 'lithophane';
@@ -1091,6 +1108,8 @@ function setExportsEnabled(on: boolean) {
     expFoot: isSpinKit(params),
     expTray: isSpinKit(params),
     expFit: isSpinKit(params),
+    expBox: isMotorKit(params),
+    expDrive: isMotorKit(params),
     expRough: !litho && params.roughOn,
     expFinish: !litho,
     expDetail: !litho && params.detailOn,
@@ -1357,7 +1376,9 @@ computeWorker.onmessage = (ev: MessageEvent<ComputeResponse>) => {
       wedge: ['litho_test_strip', 'stl', 'model/stl'],
       lampBase: [isSpinKit(params) ? 'lamp_turntable' : 'lamp_base', 'stl', 'model/stl'],
       lampLid: ['lamp_lid', 'stl', 'model/stl'],
-      lampFoot: ['lamp_foot', 'stl', 'model/stl'],
+      lampFoot: [isMotorKit(params) ? 'lamp_foot_for_motor' : 'lamp_foot', 'stl', 'model/stl'],
+      lampBox: ['lamp_motor_box', 'stl', 'model/stl'],
+      lampDrive: ['lamp_motor_holder_and_wheel', 'stl', 'model/stl'],
       lampTray: ['lamp_puck_tray', 'stl', 'model/stl'],
       lampFit: [params.lampBearing === '608' ? 'lamp_bearing_test' : 'lamp_bearing_test_and_spacer', 'stl', 'model/stl'],
     };
@@ -2000,6 +2021,8 @@ $('expStand').addEventListener('click', () => doExport('stand', 'Stand STL'));
 $('expWedge').addEventListener('click', () => doExport('wedge', 'Test strip STL'));
 $('expBase').addEventListener('click', () => doExport('lampBase', isSpinKit(params) ? 'Turntable STL' : 'Base STL'));
 $('expFoot').addEventListener('click', () => doExport('lampFoot', 'Foot STL'));
+$('expBox').addEventListener('click', () => doExport('lampBox', 'Motor box STL'));
+$('expDrive').addEventListener('click', () => doExport('lampDrive', 'Motor holder + wheel STL'));
 $('expTray').addEventListener('click', () => doExport('lampTray', 'Puck tray STL'));
 $('expFit').addEventListener('click', () => doExport('lampFit', 'Bearing test STL'));
 $('expLid').addEventListener('click', () => doExport('lampLid', 'Lid STL'));

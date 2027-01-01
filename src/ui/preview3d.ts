@@ -20,6 +20,11 @@ const PART_LOOK: Record<PreviewPart['name'], THREE.MeshStandardMaterialParameter
   foot: { color: 0x5b4334, roughness: 0.75, metalness: 0, emissive: 0x5b4334, emissiveIntensity: 0.22 },
   tray: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
   spacer: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
+  box: { color: 0x5b4334, roughness: 0.75, metalness: 0, emissive: 0x5b4334, emissiveIntensity: 0.22 },
+  holder: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
+  wheel: { color: 0xd8c7b0, roughness: 0.8, metalness: 0, emissive: 0xd8c7b0, emissiveIntensity: 0.15 },
+  motor: { color: 0xe08a4a, roughness: 0.6, metalness: 0, emissive: 0xe08a4a, emissiveIntensity: 0.15 },
+  tire: { color: 0x2a2a2a, roughness: 0.9, metalness: 0, emissive: 0x2a2a2a, emissiveIntensity: 0.15 },
   bearing: { color: 0xb4bac2, roughness: 0.3, metalness: 0.8, emissive: 0xb4bac2, emissiveIntensity: 0.15 },
 };
 
@@ -365,9 +370,9 @@ export class ReliefPreview {
     // pulled apart, the puck floats halfway between the base and the shade
     const spin = this.parts.some((p) => p.name === 'foot');
     const lift = spin
-      ? { lid: 0.8 * gap, lidPic: 0.8 * gap, puck: -0.55 * gap, lens: -0.55 * gap, tray: -1.1 * gap, spacer: -1.5 * gap, base: -2 * gap, bearing: -2.7 * gap, foot: -3.3 * gap }
-      : { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap, lidPic: gap, tray: 0, spacer: 0, bearing: 0, foot: 0 };
-    const lowest = spin ? lift.foot : lift.base;
+      ? { lid: 0.8 * gap, lidPic: 0.8 * gap, puck: -0.55 * gap, lens: -0.55 * gap, tray: -1.1 * gap, spacer: -1.5 * gap, base: -2 * gap, bearing: -2.7 * gap, foot: -3.3 * gap, wheel: -3.3 * gap, tire: -3.3 * gap, motor: -3.9 * gap, holder: -4.3 * gap, box: -4.7 * gap }
+      : { base: -1.6 * gap, puck: -0.6 * gap, lens: -0.6 * gap, lid: gap, lidPic: gap, tray: 0, spacer: 0, bearing: 0, foot: 0, box: 0, holder: 0, motor: 0, wheel: 0, tire: 0 };
+    const lowest = this.parts.some((p) => p.name === 'box') ? lift.box : spin ? lift.foot : lift.base;
     const highest = this.parts.some((p) => p.name === 'lid') ? lift.lid : 0; // a dome has none
     const mid = on ? (on.lo + lowest + on.hi + highest) / 2 : 0;
     for (const { name, mesh } of this.parts) {

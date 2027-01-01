@@ -59,6 +59,21 @@ export const RUBBER_FEET = {
   height: 2.5,
   count: 4,
 } as const;
+/** slow gear motor that can turn a lamp on skate bearings */
+export const MOTOR = {
+  name: 'Micro Traders 3 RPM gear motor, 3–12 V, 2 pieces',
+  asin: 'B0D4YDXN9D',
+  url: 'https://www.amazon.com/dp/B0D4YDXN9D',
+  /** body, height without the shaft, shaft's length, distance between the ears' holes */
+  body: 32, height: 30, shaftLength: 7.2, ears: 38, rpm: 3,
+} as const;
+/** its power cord, and the splitter that lets lamp and motor share one plug */
+export const MOTOR_CORD = { name: 'HCFeng USB cable with on/off switch and bare ends, 1.5 m, 2 pieces', asin: 'B0DDL3W7G5', url: 'https://www.amazon.com/dp/B0DDL3W7G5' } as const;
+export const USB_SPLITTER = { name: 'Lamroyce USB splitter, 1 plug to 2 sockets, 1 ft', asin: 'B0DZSYK3GB', url: 'https://www.amazon.com/dp/B0DZSYK3GB' } as const;
+/** rubber ring on the motor's wheel: [inside diameter, thickness] */
+export const TIRE = [11, 2.5] as const;
+export const TIRE_PACK = { name: 'uxcell nitrile O-rings, 16 × 11 × 2.5 mm, 10 pieces', asin: 'B00CFNLR0W', url: 'https://www.amazon.com/dp/B00CFNLR0W' } as const;
+
 /** their pockets: [diameter, depth]; the feet stand out 1.7 mm, more than a thin foot warps */
 const FEET_POCKET = [RUBBER_FEET.diameter + 0.7, 0.8] as const;
 
@@ -107,11 +122,46 @@ const CONE0 = BEAR1 - 0.4; // 45° cone that sits on the outer ring's rounded ed
 /** skate: bearings, hub and all above them sit this much higher, or the turntable can rub on the foot */
 const SKATE_UP = 0.76;
 const SKATE_R = 27; // the rollers' centres: leaves a 26 mm hole for the cord's plug
+/**
+ * Motor drive, skate bearings only. The foot stands on a box with the motor in it. Its shaft comes
+ * up between two rollers, and a wheel on it with a rubber tire runs along the inside of the
+ * turntable's pocket. The motor hangs in a holder that swings on a post; a leaf spring presses the
+ * wheel outward, and it slips when somebody holds the shade.
+ */
+const MOTOR_DEG = 288; // where the shaft is: between a roller and a screw, away from the cord
+const MOTOR_FACE = -0.5; // the motor's upper face, from the foot's underside
+const BOX_FLOOR = 2.4, BOX_THIN = 0.8; // thinner under the motor
+const BOX_WALL = 2.4;
+const BOX_H = BOX_THIN + 0.7 + MOTOR.height - MOTOR_FACE;
+const BOX_SCREWS = [40, 140, 253]; // degrees: clear of cords, bearings and motor
+const BOX_PADS = [45, 135, 225, 345];
+const WHEEL_GAP = 1.5; // wheel's lower end above the motor's face
+const WHEEL_R = TIRE[0] / 2 + 0.1 + TIRE[1]; // over the tire, a little stretched
+const SPRING = 2; // the leaf is bent this far when the wheel touches
+
 /** the turntable's pocket (loose: the cone above it does the centring) and hole (clear of the bearing's shield) */
 const RACE = {
   '6810': { pocket: BEARING.od / 2 + 0.2, web: 31 },
   '608': { pocket: SKATE_R + SKATE.od / 2 + 0.2, web: SKATE_R + SKATE.od / 2 - 1.5 },
 } as const;
+/** the shaft's distance from the lamp's axis, with the wheel against the turntable */
+const DRIVE_R = RACE['608'].pocket - WHEEL_R;
+/** how long the shade takes to turn once (s) */
+export const MOTOR_TURN_S = (60 / MOTOR.rpm) * (RACE['608'].pocket / WHEEL_R);
+
+/** where the motor's parts go: x points from the lamp's axis to the shaft */
+function motorLayout(offset: number) {
+  const a = Math.PI / 6, ux = Math.cos(a), uy = Math.sin(a), half = MOTOR.ears / 2;
+  const body: [number, number] = [DRIVE_R + offset * ux, offset * uy];
+  return {
+    body,
+    ears: [1, -1].map((s): [number, number] => [body[0] - s * half * uy, body[1] + s * half * ux]),
+    pivot: [DRIVE_R, 31] as const,
+    /** the spring leaf's root, and its tip */
+    leaf: [[body[0] - 14.5, -7], [body[0] - 14.5, -33]] as const,
+  };
+}
+
 const WEB1 = 15.5;
 const TRAY0 = 16.2;
 const TRAY_FLOOR = 4.6;
@@ -143,6 +193,9 @@ export interface KitDims {
   bearing: ReliefParams['lampBearing'];
   /** added to the heights above the foot's plate (BEAR0 to TRAY0) */
   up: number;
+  /** height of the motor box under the foot (0 = turned by hand), and the motor's measures */
+  rise: number;
+  motor: { shaft: number; offset: number; ear: number } | null;
   /** many-sided shade: its number of sides (0 = round) */
   sides: number;
   /** clearance each side of the shade */
@@ -170,6 +223,8 @@ const armThickness = (puckR: number, deck: number) =>
 export const wantsKit = (p: ReliefParams) => p.mode === 'lithophane' && p.lithoShape === 'lamp' && (p.lampFitter === 'snap' || p.lampFitter === 'spin');
 export const isSpinKit = (p: ReliefParams) => wantsKit(p) && p.lampFitter === 'spin' && !isPolygon(p);
 
+export const isMotorKit = (p: ReliefParams) => isSpinKit(p) && p.lampBearing === '608' && p.lampTurn === 'motor';
+
 export function kitDims(p: ReliefParams): KitDims {
   const s = lampShape(p), t = lithoRange(p).tMax, clip = CLIP[p.lampClip] ?? CLIP.snug, sides = s.sides;
   const end = (ri: number, lid: boolean): KitEnd => {
@@ -191,14 +246,15 @@ export function kitDims(p: ReliefParams): KitDims {
   // lower base, so the fingers keep their length
   const spin = isSpinKit(p);
   const up = spin && p.lampBearing === '608' ? SKATE_UP : 0;
-  const floor = spin ? TRAY0 + up + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
+  const motor = isMotorKit(p) ? { shaft: p.motorShaft, offset: p.motorOffset, ear: p.motorEar } : null, rise = motor ? BOX_H : 0;
+  const floor = spin ? rise + TRAY0 + up + TRAY_FLOOR : Math.max(5, 13.11 - puckH);
   const deck = floor + puckH - 0.11;
   return {
-    spin, bearing: p.lampBearing, up, puckR, puckH, floor, deck,
+    spin, bearing: p.lampBearing, up, rise, motor, puckR, puckH, floor, deck,
     sides, gap: clip.gap, bottom: end(s.rb, false), top: s.dome ? null : end(s.rt, true),
     shadeH: p.lampHeight, lidStyle: p.lampLid,
     baseTop: deck + KIT_GRIP,
-    armT: armThickness(puckR, spin ? deck - TRAY0 - up : deck),
+    armT: armThickness(puckR, spin ? deck - TRAY0 - up - rise : deck),
     total: deck + p.lampHeight + (s.dome ? t : LID_H - KIT_GRIP),
   };
 }
@@ -289,7 +345,17 @@ export interface LampKit {
   puck: Mesh;
   lens: Mesh;
   /** the parts of a spinning base that stand still; `fit` = the bearing's seats alone, to test print */
-  spin?: { foot: Mesh; spacer?: Mesh; tray: Mesh; bearing: Mesh; fit: Mesh };
+  spin?: { foot: Mesh; spacer?: Mesh; tray: Mesh; bearing: Mesh; fit: Mesh; motor?: MotorKit };
+}
+
+/** what a motor adds: box, holder and wheel are printed (`print` = the last two side by side); `motor` with its tire is for the picture */
+export interface MotorKit {
+  box: Mesh;
+  holder: Mesh;
+  wheel: Mesh;
+  print: Mesh;
+  motor: Mesh;
+  tire: Mesh;
 }
 
 /** solids of the kit in their own coordinates (all parts: bottom at Z = 0; lid: open face at Z = 0, plate up) */
@@ -316,6 +382,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
   const blade = (pts: Pt[], w: number, deg: number) => k(k(k(poly(pts).extrude(w, 0, 0, 1, true)).rotate(90, 0, 0)).rotate(0, 0, deg));
   const around = (n: number, f: (i: number) => Manifold) => Array.from({ length: n }, (_, i) => f(i));
   const wedge = (a: number, b: number, R: number) => poly([[0, 0], [R * Math.cos(a * D), R * Math.sin(a * D)], [R * Math.cos(b * D), R * Math.sin(b * D)]]);
+  const wedge2 = (a: number, b: number, R: number) => poly(Array.from({ length: 14 }, (_, i): Pt => (i ? [R * Math.cos((a + ((b - a) * (i - 1)) / 12) * D), R * Math.sin((a + ((b - a) * (i - 1)) / 12) * D)] : [0, 0])));
   const slot = (x0: number, x1: number, w0: number, w1 = w0) => k(CS.hull([k(circle(w0 / 2).translate(x0, 0)), k(circle(w1 / 2).translate(x1, 0))]));
   const make = (body: Manifold, cuts: Manifold[], adds: Manifold[]) => {
     const cut = k(body.subtract(k(MF.union(cuts))));
@@ -348,7 +415,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
 
   // ---- base ------------------------------------------------------------------------------------
   // z of the turntable or the base: from its own underside; the puck's holder likewise
-  const lift = d.spin ? TURN0 + d.up : 0;
+  const lift = d.spin ? TURN0 + d.up + d.rise : 0;
   const T = d.baseTop - lift, seatZ = d.deck - lift;
   const grip = d.spin ? 12 : 4.5; // height of the upright band at the bottom
   const a: Pt = [B0.r - 1.5, grip + 1.5], b: Pt = [B0.rimR, seatZ - 1];
@@ -370,7 +437,7 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     k(ringOf(outR + SLOT, inR - 1.2).intersect(wedge(66, 68, big))),
     k(ringOf(inR, inR - 1.2).intersect(wedge(24, 68, big))),
   ]));
-  const holder0 = d.spin ? TRAY0 + d.up : 0;
+  const holder0 = d.spin ? TRAY0 + d.up + d.rise : 0;
   const floor = d.floor - holder0, deck = d.deck - holder0;
   const topP = floor + d.puckH, pr = d.puckR;
   const hook: Pt[] = [
@@ -456,7 +523,24 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
     const tubeR = skate ? 13.3 : TUBE_R;
     const tube = k(prism(circle(tubeR), -over, hubTop + over).subtract(k(MF.union(atScrews(4, -2 * over, hubTop + 2 * over)))));
     const cordY = [fr - 8, (fr + tubeR) / 2, tubeR + 8];
-    const foot = make(
+    // motor: a slot for the wheel's neck that lets it swing 2 mm in but only 0.7 mm out, room for the wheel in the hub, screws down into the box
+    const M = d.motor, lay = M && motorLayout(M.offset), colR = fr - 6.5;
+    const toMotor = (m: Manifold) => k(m.rotate(0, 0, MOTOR_DEG));
+    const post = (r: number, x: number, y: number, z0: number, z1: number) => prism(k(circle(r).translate(x, y)), z0, z1);
+    const atColumns = (f: () => Manifold) => BOX_SCREWS.map((g) => k(k(f().translate(colR, 0, 0)).rotate(0, 0, g)));
+    const foot = lay ? make(
+      footBody,
+      [
+        tube,
+        ...atScrews(1.35, 1, hubTop + over),
+        toMotor(prism(k(CS.hull([k(circle(5.4).translate(DRIVE_R - 1.2, 0)), k(circle(5.4).translate(DRIVE_R - 0.1, 0))])), -over, FOOT + over)),
+        toMotor(post(WHEEL_R + 1.3, DRIVE_R, 0, FOOT, hubTop + over)),
+        ...lay.ears.map(([x, y]) => toMotor(post(4.6, x, y, -over, 3))), // heads of the motor's screws
+        ...atColumns(() => post(1.75, 0, 0, -over, FOOT + over)),
+        ...atColumns(() => post(3.4, 0, 0, FOOT - 3.2, FOOT + over)),
+      ],
+      [],
+    ) : make(
       footBody,
       [
         tube,
@@ -494,7 +578,73 @@ export function buildKit(wasm: ManifoldToplevel, d: KitDims): LampKit {
       k(foot.intersect(prism(circle(WEB_R - 2), 0, hubTop))),
       ...(spacer ? [k(spacer.translate(POCKET_R + 3.3 + CLAMP_R + 4, 0, 0))] : []),
     ]));
-    spin = { foot: toMesh(foot), spacer: spacer ? toMesh(spacer) : undefined, tray: toMesh(tray), bearing: toMesh(ball), fit: toMesh(fit) };
+    let motor: MotorKit | undefined;
+    if (M && lay) {
+      const [bx, by] = lay.body, face = BOX_H + MOTOR_FACE, earZ = face - M.ear;
+      const boxR = Math.max(fr, Math.hypot(...lay.ears[1]) + 4.2 + 1 + BOX_WALL, Math.hypot(bx, by) + MOTOR.body / 2 + 1.2 + BOX_WALL), top = BOX_H - 0.6;
+      const cords = [-4.5, 4.5]; // the light's and the motor's, side by side
+      const [root, tip] = lay.leaf;
+      const box = make(
+        k(MF.union([
+          turned([[0, 0], [boxR - 0.6, 0], [boxR, 0.6], [boxR, BOX_H], [boxR - BOX_WALL, BOX_H], [boxR - BOX_WALL, BOX_FLOOR], [0, BOX_FLOOR]]),
+          prism(k(rect(18, 2 * boxR, 0, boxR).intersect(circle(boxR - 1))), 0.6, 5.4), // ridge over the cord channels
+          ...atColumns(() => k(post(4, 0, 0, 1, BOX_H).add(prism(rect(boxR - colR - 1, 3, (boxR - colR - 1) / 2, 0), 1, BOX_H)))),
+          toMotor(post(3, ...lay.pivot, 1, top)),
+          // the spring leaf is pushed aside by this post
+          toMotor(post(2.5, tip[0] - 0.6 - 2.5 + SPRING, tip[1] + 2, 1, 16)),
+        ])),
+        [
+          prism(circle(tubeR), -over, 2 * BOX_FLOOR + 2),
+          toMotor(post(MOTOR.body / 2 + 0.5, bx, by, BOX_THIN, BOX_FLOOR + 0.001)),
+          ...cords.map((x) => prism(rect(CORD_W, out + 5, x, (out + 5) / 2), -over, 3.6)),
+          ...[-1, 1].map((s) => prism(rect(10, 10, s * boxR, 0), BOX_H - 3, BOX_H + over)), // air
+          ...atColumns(() => post(1.35, 0, 0, BOX_H - 15, BOX_H + over)),
+          ...BOX_PADS.map((g) => k(k(post(FEET_POCKET[0] / 2, 0, 0, -over, FEET_POCKET[1]).translate(boxR - 8, 0, 0)).rotate(0, 0, g))),
+        ],
+        cords.flatMap((x) => [boxR - 8, (boxR + tubeR) / 2, tubeR + 8].flatMap((y) => [-1, 1].map((s) => prism(rect(0.9, 4, x + s * (CORD_W / 2 + 0.05), y), 0, 0.8)))),
+      );
+      // holder: half a ring round the motor, on the side of the axis, with a boss under each ear
+      const h = earZ - BOX_FLOOR, ri = MOTOR.body / 2 + 0.4, at = (c: CrossSection) => k(c.translate(bx, by));
+      const half = at(k(ringOf(ri + 2.8, ri).intersect(wedge2(120, 300, 60))));
+      const [px, py] = lay.pivot, [e0, e1] = lay.ears;
+      const disc = (r: number, x: number, y: number) => k(circle(r).translate(x, y));
+      const arm = k(CS.hull([disc(3.5, ...e0), disc(3.5, px, py)]));
+      const plan = k(k(CS.union([half, disc(4.2, ...e0), disc(4.2, ...e1), disc(5.8, px, py), arm])).subtract(at(circle(ri))));
+      const leaf = poly([[root[0] - 0.6, root[1]], [tip[0] - 0.6, tip[1]], [tip[0] + 0.6, tip[1]], [root[0] + 0.6, root[1]]]);
+      const gusset = k(at(circle(ri + 2.8)).intersect(rect(4, 7, root[0], root[1] + 2)).subtract(at(circle(ri))));
+      const holder = make(k(prism(plan, 0, h).add(prism(k(leaf.add(gusset)), 0, 12))), [
+        post(3.25, px, py, -over, h + over),
+        ...lay.ears.map(([x, y]) => post(1.35, x, y, h - 15, h + over)),
+      ], []);
+      // wheel, neck down: shaft from below, screw from above
+      const deep = MOTOR.shaftLength - WHEEL_GAP, mid = 9.6, hub = TIRE[0] / 2 + 0.1, rim = hub + 1.3;
+      const wheel = make(
+        turned([[0, 0], [4.6, 0], [4.6, 5.4], [rim, 5.4 + rim - 4.6], [rim, mid - 1.9], [hub, mid - 0.6], [hub, mid + 0.6], [rim, mid + 1.9], [rim, mid + 2.4], [0, mid + 2.4]]),
+        [prism(circle(M.shaft / 2 + 0.08), -over, deep), prism(circle(1.7), 0, 20), prism(circle(3.3), deep + 5, 20)],
+        [],
+      );
+      const wheelZ = BOX_H + MOTOR_FACE + WHEEL_GAP;
+      const ears = k(CS.hull(lay.ears.map(([x, y]) => disc(3.5, x, y))));
+      const motorBody = make(
+        k(MF.union([
+          post(MOTOR.body / 2, bx, by, face - 13, face), post(12.3, bx, by, face - MOTOR.height, face - 12),
+          prism(ears, earZ, face), post(M.shaft / 2, DRIVE_R, 0, face - 1, face + MOTOR.shaftLength),
+        ])),
+        lay.ears.map(([x, y]) => post(1.6, x, y, 0, face + over)),
+        [],
+      );
+      const tire = turned(Array.from({ length: 24 }, (_, i): Pt => [hub + TIRE[1] / 2 + (TIRE[1] / 2) * Math.cos(i * 15 * D), mid + (TIRE[1] / 2) * Math.sin(i * 15 * D)]));
+      const onShaft = (m: Manifold) => toMotor(k(m.translate(DRIVE_R, 0, wheelZ)));
+      motor = {
+        box: toMesh(box),
+        holder: toMesh(toMotor(k(holder.translate(0, 0, BOX_FLOOR)))),
+        wheel: toMesh(onShaft(wheel)),
+        print: toMesh(k(MF.union([holder, k(wheel.translate(px + 22, py - 4, 0))]))),
+        motor: toMesh(toMotor(motorBody)),
+        tire: toMesh(onShaft(tire)),
+      };
+    }
+    spin = { motor, foot: toMesh(foot), spacer: spacer ? toMesh(spacer) : undefined, tray: toMesh(tray), bearing: toMesh(ball), fit: toMesh(fit) };
   }
 
   // ---- lid -------------------------------------------------------------------------------------
@@ -565,12 +715,14 @@ export function joinLid(wasm: ManifoldToplevel, lid: Mesh, plate: Mesh): Mesh {
 /** heights of the parts on the assembled lamp, with the shade's bottom edge at 0 */
 export function kitPlacement(d: KitDims) {
   return {
-    base: (d.spin ? TURN0 + d.up : 0) - d.deck,
+    base: (d.spin ? TURN0 + d.up + d.rise : 0) - d.deck,
     puck: d.floor - d.deck,
     lid: d.shadeH - KIT_GRIP,
-    foot: -d.deck,
-    bearing: BEAR0 + d.up - d.deck,
-    spacer: BEAR1 + d.up - d.deck,
-    tray: TRAY0 + d.up - d.deck,
+    foot: d.rise - d.deck,
+    /** the motor's parts share the box's coordinates */
+    motor: -d.deck,
+    bearing: BEAR0 + d.up + d.rise - d.deck,
+    spacer: BEAR1 + d.up + d.rise - d.deck,
+    tray: TRAY0 + d.up + d.rise - d.deck,
   };
 }

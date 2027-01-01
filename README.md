@@ -190,6 +190,8 @@ With **skate bearings** you need three 608s (8 mm inside, 22 mm outside, 7 mm th
 
 **Screws**: for example [uxcell M3×16 Phillips pan-head screws, stainless, 100 pieces](https://www.amazon.com/dp/B07ML9VHRT) (Amazon item B07ML9VHRT). Others fit if the head is at most 6.5 mm wide and not countersunk. **Don't leave them out**, with either bearing: they trap the turntable between tray and foot. Without them only the cord holds the foot on.
 
+**Motor** (skate bearings only, designed but not printed yet): set **Turned by** to Motor and a 3 rpm gear motor in a 32 mm tall box under the foot turns the shade once in about 1½ minutes. A wheel with a rubber O-ring runs along the inside of the turntable and slips when you hold the shade. Print the **Motor box**, the **Motor holder + wheel** and the **Foot** again; turntable, tray, shade and lid stay the same. Buy a [Micro Traders 3 RPM gear motor](https://www.amazon.com/dp/B0D4YDXN9D) (Amazon item B0D4YDXN9D) and measure its shaft, its shaft's offset and its ears first, because the listing doesn't give them all. The app lists the other parts and the steps.
+
 Reprinting a skate-bearing lamp from before January 2027: the foot now holds the bearings 0.76 mm (0.03") higher, to keep the turntable from rubbing on it. Only the **Foot** needs reprinting; all other parts stay the same.
 
 The shade must be at least 93 mm inside for the 3DZWMAN puck, and the puck at least 52 mm across. Picked up by the lid, the turntable rises about 1 mm and catches under the tray, so the whole lamp comes along. If new bearings feel stiff, that is their grease: rinse it out with degreaser and add a drop of light oil. The skate version has been printed and turns; its taller foot and the 6810ZZ version have not been printed yet.

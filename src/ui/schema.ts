@@ -130,6 +130,20 @@ export const FIELDS: Field[] = [
     help: 'What the shade turns on; both leave the middle open for the cord. 6810ZZ: one thin 50 × 65 × 7 mm bearing, the smoothest and quietest. Skate bearings: three standard 608s (8 × 22 × 7 mm) lie flat as rollers and the turntable rides on their edges; cheap and easy to find, a little noisier. The foot, turntable and puck tray differ, so print them all for the same bearing.',
   },
   {
+    key: 'lampTurn',
+    label: 'Turned by',
+    kind: 'select',
+    options: [
+      ['hand', 'Hand'],
+      ['motor', 'Motor (about 1½ min a turn)'],
+    ],
+    litho: true,
+    help: 'Motor: a small, slow 5 V gear motor in a box under the foot turns the shade by itself, and a rubber-tired wheel slips if you hold the shade. The lamp gets 32 mm taller. Needs another Foot, a Motor box and the Motor holder + wheel; turntable, puck tray, shade and lid stay the same.',
+  },
+  { key: 'motorShaft', label: 'Motor shaft Ø', kind: 'range', min: 4, max: 6, step: 0.05, unit: 'mm', length: true, litho: true, help: 'Thickness of the motor\'s shaft, measured with calipers across its round part. The wheel is made to slide onto it.' },
+  { key: 'motorOffset', label: 'Shaft off center', kind: 'range', min: 6, max: 10, step: 0.1, unit: 'mm', length: true, litho: true, help: 'How far the motor\'s shaft sits from the middle of its round body. Measure from the outside of the shaft to the nearest edge of the body, add half the shaft, and take that from half the body\'s width (16 mm).' },
+  { key: 'motorEar', label: 'Motor ear thickness', kind: 'range', min: 1.5, max: 5, step: 0.1, unit: 'mm', length: true, litho: true, help: 'From the top face of the motor down to the underside of its two ears with the screw holes. It sets how high the motor hangs.' },
+  {
     key: 'lampClip',
     label: 'Clip fit',
     kind: 'select',

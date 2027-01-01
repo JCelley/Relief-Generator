@@ -321,6 +321,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
               const m = kit.spin[n];
               if (m) parts.push(part(n, m, at[n], true));
             }
+            if (kit.spin?.motor) for (const n of ['box', 'holder', 'motor', 'wheel', 'tire'] as const) parts.push(part(n, kit.spin.motor[n], at.motor, true));
             if (kit.lid && dims.lidStyle === 'litho') {
               const l = lidPicture(lidLum, p, textFields, Math.max(0.3, p.lithoGrid)), plate = lidPlate(l, LID_H), g = l.mach;
               const h = Float32Array.from(plate.h, (_, v) => {
@@ -385,9 +386,9 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         const lid = () => (dims.lidStyle === 'litho' ? joinLid(wasm, kit.lid!, lidPlate(lidPicture(lidLum, p, textFields), LID_H)) : kit.lid!);
         // each lies the way it prints: the lid upside down, on its flat plate
         const m = {
-          lampBase: kit.base, lampLid: req.kind === 'lampLid' ? upsideDown(lid(), 0) : undefined, lampFoot: kit.spin?.foot, lampTray: kit.spin?.tray, lampFit: kit.spin?.fit,
+          lampBase: kit.base, lampLid: req.kind === 'lampLid' ? upsideDown(lid(), 0) : undefined, lampFoot: kit.spin?.foot, lampTray: kit.spin?.tray, lampFit: kit.spin?.fit, lampBox: kit.spin?.motor?.box, lampDrive: kit.spin?.motor?.print,
         }[req.kind];
-        if (!m) throw new Error('this part belongs to the spinning base');
+        if (!m) throw new Error(req.kind === 'lampBox' || req.kind === 'lampDrive' ? 'this part belongs to the motor' : 'this part belongs to the spinning base');
         let lo = Infinity, hi = -Infinity;
         for (let i = 0; i < m.pos.length; i += 3) {
           lo = Math.min(lo, m.pos[i]);
@@ -395,7 +396,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         }
         const puck = `, for a ${(2 * dims.puckR).toFixed(2)} × ${dims.puckH.toFixed(2)} mm puck light`;
         const bearings = dims.bearing === '608' ? ', for three 608 skate bearings' : ', for a 6810ZZ bearing (50 × 65 × 7 mm)';
-        const note = { lampBase: dims.spin ? bearings : puck, lampLid: dims.lidStyle === 'litho' ? ', with the picture on the inside' : '', lampFoot: bearings, lampTray: puck, lampFit: dims.bearing === '608' ? ': test ring and hub for three 608 bearings' : ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
+        const note = { lampBase: dims.spin ? bearings : puck, lampLid: dims.lidStyle === 'litho' ? ', with the picture on the inside' : '', lampFoot: dims.motor ? `${bearings}, to go on the motor box` : bearings, lampBox: ', for a 32 mm gear motor', lampDrive: ': motor holder and wheel', lampTray: puck, lampFit: dims.bearing === '608' ? ': test ring and hub for three 608 bearings' : ': bearing test ring and hub, plus the spacer the lamp needs' }[req.kind];
         done(meshToStl(placeOnBed(m)), `${(hi - lo).toFixed(1)} mm across, prints without supports${note}`);
         return;
       }

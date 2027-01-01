@@ -24,8 +24,8 @@ export type ModelResponse =
 
 // ---- compute worker ----------------------------------------------------------------------------
 /** what the Export buttons produce */
-/** printed parts of a lamp's base and lid; `lampFit` = bearing test ring with the spacer */
-export const KIT_EXPORTS = ['lampBase', 'lampLid', 'lampFoot', 'lampTray', 'lampFit'] as const;
+/** printed parts of a lamp's base and lid; `lampFit` = bearing test ring with the spacer, `lampBox` = motor box, `lampDrive` = motor holder and wheel */
+export const KIT_EXPORTS = ['lampBase', 'lampLid', 'lampFoot', 'lampTray', 'lampFit', 'lampBox', 'lampDrive'] as const;
 export type KitExport = (typeof KIT_EXPORTS)[number];
 export const isKitExport = (k: string): k is KitExport => (KIT_EXPORTS as readonly string[]).includes(k);
 export type ExportKind = StepKind | 'stl' | '3mf' | 'png' | 'stand' | 'wedge' | KitExport | 'gcode' | 'setup';
@@ -57,7 +57,7 @@ export interface PreviewPaths {
 
 /** a part shown with a lamp shade (snap-on base and lid, puck light), in the shade's coordinates */
 export interface PreviewPart {
-  name: 'base' | 'lid' | 'puck' | 'lens' | 'foot' | 'spacer' | 'tray' | 'bearing' | 'lidPic';
+  name: 'base' | 'lid' | 'puck' | 'lens' | 'foot' | 'spacer' | 'tray' | 'bearing' | 'box' | 'holder' | 'motor' | 'wheel' | 'tire' | 'lidPic';
   /** stands still while the shade turns (spinning base) */
   still?: boolean;
   pos: Float32Array;
