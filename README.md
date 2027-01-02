@@ -152,6 +152,15 @@ Pick **Shape → Lamp shade** and add pictures (button or drag and drop; reorder
 | Spinning base & lid | The same lamp, with a shade you turn by hand to see every picture | Runs on one bought 6810ZZ ball bearing or three skate bearings (608). The light and cord stand still. See below. |
 | Lip for a puck light | Puck lights | 2 mm inward ledge at the bottom; **Lip width** sets the opening (shown in the info box). |
 | Ring fitter | Lamps with a harp (spider washer, ~7/16" / 11 mm hole), E12/E14 sockets (~29 mm shade ring), E26/E27 sockets (~40 mm shade ring), pendant cord sets | A hub with a centre hole on three spokes in the solid band. **Fitter at** top (harp, pendant) or bottom (sits on a table-lamp socket). The fitter is always printed on the bed, so a top fitter prints the shade upside down (pictures turned to suit). Measure your harp stud or socket and add a little clearance. |
+| Ceiling bulb grip | A BR40 LED flood bulb (125 mm across) in a recessed ceiling light | See below. |
+
+#### Ceiling bulb grip
+
+The shade hangs on the bulb itself: unscrew the bulb, push its screw end up through the collar from inside the shade until the collar rests on the slope just above the bulb's widest part, and screw both back in. The collar is 134 mm across outside and reaches 19.5 mm up into the can, which needs to be about 145 mm or more inside. Eight slots let warm air out past the grip. The shade can be round or flat-sided, straight, tapered or an hourglass, but has to be at least 130 mm wide inside everywhere, and a dome is not possible: the bulb goes in from the open bottom.
+
+**Collar below bulb** moves the shade down from the ceiling, **Grip size** makes the opening a little wider or narrower. It prints upside down, standing on the collar, without supports (pictures turned to suit). Use PETG and an LED bulb only, and check that the bulb's package allows covered or enclosed lights.
+
+The bulb's shape was measured on one bulb with printed test rings (117 mm wide at 46.7 mm, 120 mm at 43.8 mm, 123 mm at 37.9 mm and 125 mm at 27.7 mm above its face). Other BR40 bulbs may differ a little.
 
 #### Snap-on base and lid
 
@@ -244,6 +253,7 @@ The core pipeline (`src/core/`) is pure TypeScript with no DOM, so it runs uncha
 | `src/core/step.ts` | STEP AP214 writer (surface body or closed solid) |
 | `src/core/mesh.ts` | Closed meshes: heightfield, outline-cut shapes, lamp shade, stand; binary STL |
 | `src/core/lithoText.ts` | Text on a lithophane: glowing or dark letters, around a lamp shade or on chosen pictures |
+| `src/core/bulbGrip.ts` | Collar that hangs a lamp shade on a recessed-ceiling flood bulb |
 | `src/core/lampShape.ts` | Shapes of a lamp shade: round or many-sided, straight, tapered, vase or dome |
 | `src/core/lampLid.ts` | Patterns of the lamp's lid, and the lid as a lithophane |
 | `src/ui/placeDialog.ts` | Moving and scaling a picture on its panel |

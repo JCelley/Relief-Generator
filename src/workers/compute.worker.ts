@@ -3,11 +3,12 @@ import { prepare, computeRelief, Prepared, RawInputs } from '../core/relief';
 import { toMachiningGrid, MachGrid } from '../core/resample';
 import { fitSurface } from '../core/bspline';
 import { writeStep } from '../core/step';
-import { heightfieldMesh, meshToStl, standMesh, decimateGrid, placeOnBed, upsideDown, Mesh } from '../core/mesh';
+import { heightfieldMesh, meshToStl, roundBody, standMesh, decimateGrid, placeOnBed, upsideDown, Mesh } from '../core/mesh';
 import { lithophaneGrid, lithoMesh, lithoRange, lampHeightOf, topFitter } from '../core/litho';
 import { buildKit, joinLid, kitDims, kitPlacement, kitProblem, LID_H, moved, wantsKit } from '../core/lampKit';
 import { lidPicture, lidPlate } from '../core/lampLid';
 import { THIN } from '../core/lampShape';
+import { bulbCrown, bulbOutline, bulbProblem, wantsBulb } from '../core/bulbGrip';
 import loadManifold, { type ManifoldToplevel } from 'manifold-3d';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
 import { simulateCut, CutResult } from '../core/cutter';
@@ -340,6 +341,11 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
             console.warn('lamp base and lid preview failed', e);
           }
         }
+        if (wantsBulb(p)) {
+          const up = lampHeightOf(p, small) - bulbCrown(p).height + bulbCrown(p).widest, o = bulbOutline();
+          parts = [{ name: 'puck', ...roundBody(o.body, up) }, { name: 'lens', ...roundBody(o.face, up) }];
+          for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
+        }
         mesh = { ...shown, upright: r.upright, axis: isLamp(p), parts };
         transfer.push(mesh.pos.buffer, mesh.idx.buffer, mesh.h.buffer);
       }
@@ -471,6 +477,8 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         return;
       }
       if (req.kind === 'stl' || req.kind === '3mf') {
+        const cant = isLamp(p) ? bulbProblem(p) : null;
+        if (cant) throw new Error(cant);
         const mesh = placeOnBed(partMesh(p, mach));
         const tris = (mesh.idx.length / 3).toLocaleString();
         if (req.kind === 'stl') done(meshToStl(mesh), `${tris} triangles`);

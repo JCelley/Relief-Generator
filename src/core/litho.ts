@@ -5,6 +5,7 @@ import { applyLithoTexts } from './lithoText';
 import type { TextField } from './text';
 import { SHADE_GROOVE, wantsKit } from './lampKit';
 import { isDomeOver, lampColumns, lampShape, perimeter, scaleAt } from './lampShape';
+import { bulbCrown, wantsBulb } from './bulbGrip';
 import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, mergeMeshes, upsideDown } from './mesh';
 
 /**
@@ -96,7 +97,7 @@ export interface LidEdges {
 }
 
 /** height of the shade's rims that must stay solid for its hardware (mm) */
-export const lampRim = (p: ReliefParams) => (p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || wantsKit(p) ? 4 : 0);
+export const lampRim = (p: ReliefParams) => (p.lampFitter === 'lip' ? 2.5 : p.lampFitter === 'ring' || wantsBulb(p) || wantsKit(p) ? 4 : 0);
 
 export function lithoRange(p: ReliefParams): { tMin: number; tMax: number } {
   const tMin = Math.max(0.1, Math.min(p.lithoMin, p.lithoMax - 0.1));
@@ -173,12 +174,12 @@ export function hasOutline(p: ReliefParams): boolean {
   return p.lithoShape === 'rounded' || p.lithoShape === 'oval' || p.lithoShape === 'heart' || p.lithoHole > 0;
 }
 
-/** the ring fitter is at the top (a dome has no opening there) */
-export const topFitter = (p: ReliefParams) => p.lampFitter === 'ring' && p.lampFitterEnd === 'top' && p.lampForm !== 'dome';
-/** height of the shade made from a grid, whose own height is the length of the wall */
+/** the fitter is at the top, so the shade prints upside down (a dome has no opening there) */
+export const topFitter = (p: ReliefParams) => wantsBulb(p) || p.lampFitter === 'ring' && p.lampFitterEnd === 'top' && p.lampForm !== 'dome';
+/** height of the shade made from a grid, whose own height is the length of the wall, with its bulb collar */
 export const lampHeightOf = (p: ReliefParams, m: MachGrid) => {
   const s = lampShape(p);
-  return (s.H * m.heightMm) / s.S;
+  return (s.H * m.heightMm) / s.S + (wantsBulb(p) ? bulbCrown(p, s).height : 0);
 };
 
 /**
@@ -188,7 +189,8 @@ export const lampHeightOf = (p: ReliefParams, m: MachGrid) => {
 export function lithoMesh(m: MachGrid, p: ReliefParams): { mesh: Mesh; upright: boolean } {
   if (p.lithoShape === 'lamp') {
     const shape = lampShape(p);
-    let mesh = lampMesh(m, shape, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : []);
+    let mesh = lampMesh(m, shape, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : [], wantsBulb(p) ? bulbCrown(p, shape) : undefined);
+    if (wantsBulb(p)) mesh = upsideDown(mesh, lampHeightOf(p, m));
     if (p.lampFitter === 'ring') {
       // the fitter is printed on the bed; a top fitter means printing the shade upside down
       const top = topFitter(p);

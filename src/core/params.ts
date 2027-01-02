@@ -202,8 +202,11 @@ export interface ReliefParams {
   lampDivider: number;
   /** lamp shade: inward lip at the bottom to rest on a puck light (mm) */
   lampLip: number;
-  /** lamp shade hardware: open, snap-on base and lid (`spin`: on a ball bearing), lip for a puck light, or a ring fitter (spider washer / socket ring) */
-  lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring';
+  /** lamp shade hardware: open, snap-on base and lid (`spin`: on a ball bearing), lip for a puck light, a ring fitter (spider washer / socket ring), or a collar that grips a recessed-ceiling flood bulb */
+  lampFitter: 'none' | 'snap' | 'spin' | 'lip' | 'ring' | 'bulb';
+  /** bulb grip: collar below the bulb's widest part before the shade starts, and how much wider than the bulb the grip is (mm) */
+  bulbDrop: number;
+  bulbFit: number;
   /** spinning base: one 6810 ring, or three 608 skate bearings as rollers */
   lampBearing: '6810' | '608';
   /** spinning base on skate bearings: turned by hand, or by a small gear motor in a box under the foot */
@@ -344,6 +347,8 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lampDivider: 1.5,
   lampLip: 8,
   lampFitter: 'none',
+  bulbDrop: 5,
+  bulbFit: 0,
   lampBearing: '6810',
   lampTurn: 'hand',
   motorShaft: 5,

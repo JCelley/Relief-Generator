@@ -1,5 +1,6 @@
 import type { MachGrid } from './resample';
 import { around as aroundLamp, type LampShape } from './lampShape';
+import { CROWN_STEP, crownRadius, type BulbCrown } from './bulbGrip';
 
 /** Maps a flat-part point (x, y in the picture plane, h = height above the back) to 3D. */
 export type PointMap = (x: number, y: number, h: number) => [number, number, number];
@@ -191,9 +192,9 @@ export function maskedMesh(g: MachGrid, f: (x: number, y: number) => number, map
  * shade: its last column is the seam, the same place as column 0. The shade's surface is one band
  * of rows from the bottom of the outside over the top and down the inside; a dome's rows close on
  * the axis instead. `lip` = ledge at the bottom reaching `lip` mm inward; `groove` = [depth, distance
- * from the end] of a groove inside both ends.
+ * from the end] of a groove inside both ends; `crown` = collar on the top edge that grips a bulb.
  */
-export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groove: readonly (readonly [number, number])[] = []): Mesh {
+export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groove: readonly (readonly [number, number])[] = [], crown?: BulbCrown): Mesh {
   const { nx, ny, z } = g;
   const cols = nx - 1, Y = gridY(g);
   const kz = g.heightMm / shape.S; // whole pixels round the height by a few hundredths
@@ -266,6 +267,12 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
     first ??= r;
   }
   const topTris = m.idx.length / 3;
+
+  if (crown && !shape.dome) {
+    // from the shade's own cross-section to the round collar; r is from the axis, whatever the direction's length
+    next(row(1, (i) => [shape.rt + z[(ny - 1) * nx + i], H + CROWN_STEP, -1]));
+    for (const c of crown.rows) next(row(1, (i) => [crownRadius(c, Math.atan2(dirs[i][1], dirs[i][0])) / Math.hypot(...dirs[i]), H + c[1], -1]));
+  }
 
   // the inside, from the top down
   const wall: [number, number][] = [];
@@ -513,4 +520,17 @@ export function upsideDown(m: Mesh, H: number): Mesh {
     pos[k + 2] = H - m.pos[k + 2];
   }
   return { ...m, pos };
+}
+
+/** a closed round body from its outline [radius, height] listed bottom to top, moved up by dz (both ends on the axis) */
+export function roundBody(outline: [number, number][], dz = 0, n = 96): { pos: Float32Array; idx: Uint32Array } {
+  const pos: number[] = [], idx: number[] = [], last = outline.length - 1;
+  for (const [r, z] of outline) for (let i = 0; i < n; i++) pos.push(r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n), z + dz);
+  for (let j = 0; j < last; j++)
+    for (let i = 0; i < n; i++) {
+      const a = j * n + i, b = j * n + ((i + 1) % n);
+      if (outline[j][0]) idx.push(a, b, b + n);
+      if (outline[j + 1][0]) idx.push(a, b + n, a + n);
+    }
+  return { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) };
 }
