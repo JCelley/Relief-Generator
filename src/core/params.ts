@@ -207,6 +207,10 @@ export interface ReliefParams {
   /** bulb grip: collar below the bulb's widest part before the shade starts, and how much wider than the bulb the grip is (mm) */
   bulbDrop: number;
   bulbFit: number;
+  /** the bulb's widest diameter (mm); its shape is scaled from a measured 125 mm one */
+  bulbDiameter: number;
+  /** how a dome snaps onto the bulb: springy fingers, or a plain collar that bends slightly oval */
+  bulbSnap: 'fingers' | 'flex';
   /** spinning base: one 6810 ring, or three 608 skate bearings as rollers */
   lampBearing: '6810' | '608';
   /** spinning base on skate bearings: turned by hand, or by a small gear motor in a box under the foot */
@@ -349,6 +353,8 @@ export const DEFAULT_PARAMS: ReliefParams = {
   lampFitter: 'none',
   bulbDrop: 5,
   bulbFit: 0,
+  bulbDiameter: 125,
+  bulbSnap: 'fingers',
   lampBearing: '6810',
   lampTurn: 'hand',
   motorShaft: 5,

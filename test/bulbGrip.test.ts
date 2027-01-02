@@ -99,6 +99,51 @@ describe('ceiling bulb grip', () => {
     expect(62.5 - r).toBeLessThan(2.2);
   });
 
+  const flex: [string, Parameters<typeof lamp>[0]][] = [
+    ['125 mm', {}],
+    ['125 mm, six sides', { lampCross: 'polygon', lampSides: 6 }],
+    ['95 mm', { bulbDiameter: 95, lampDiameter: 110 }],
+    ['150 mm', { bulbDiameter: 150, lampDiameter: 180 }],
+  ];
+  it.each(flex)('flexing dome for a %s bulb: one plain ring with two bumps', (_, o) => {
+    const p = lamp({ ...B, lampForm: 'dome', bulbSnap: 'flex', ...o, lithoGrid: 0.8 }), g = gridOf(p), mesh = lithoMesh(g, p).mesh, c = bulbCrown(p), H = lampHeightOf(p, g);
+    const R = p.bulbDiameter / 2;
+    expect(bulbProblem(p)).toBeNull();
+    expect(openEdges(mesh)).toBe(0);
+    const printed = solid(mesh);
+    expect(printed.decompose().length).toBe(1);
+    expect(printed.boundingBox().min[2]).toBeCloseTo(0, 3);
+    const hung = printed.rotate([180, 0, 0]).translate([0, 0, H]), up = H - c.height + c.widest, o2 = bulbOutline(p.bulbDiameter);
+    const whole = [o2.body, o2.face].map((q) => wasm.Manifold.revolve(new wasm.CrossSection([q]), 360));
+    const hit = (dz: number) => whole.reduce((a, q) => a + hung.intersect(q.translate([0, 0, up + dz])).volume(), 0);
+    expect(hit(0)).toBeLessThan(15);
+    expect(hit(1.5)).toBeGreaterThan(5);
+    // only the two bumps are in the widest part's way, on opposite sides, by about 1.6 mm
+    const inWay = hung.intersect(wasm.Manifold.cylinder(60, R, R, 360).translate([0, 0, up])).decompose();
+    expect(inWay.length).toBe(2);
+    expect(inWay[0].boundingBox().min[0] * inWay[1].boundingBox().min[0]).toBeLessThan(0);
+    const d = R - Math.min(...c.rows.map((r) => r.r));
+    expect(d).toBeCloseTo((1.57 * p.bulbDiameter) / 125, 1);
+    // beside them the ring has room to move in as it bends oval
+    const side = hung.slice(up + 12).intersect(wasm.CrossSection.square([4, 400], true)).bounds();
+    expect(side.max[1]).toBeCloseTo(R + 4.5, 1);
+    expect(hung.slice(up + 12).intersect(wasm.CrossSection.circle(R + 2.3, 360)).intersect(wasm.CrossSection.square([4, 400], true)).area()).toBeLessThan(0.01);
+  });
+
+  it.each([95, 150])('other shades and fingers fit a %s mm bulb too', (bulbDiameter) => {
+    for (const lampForm of ['straight', 'dome'] as const) {
+      const p = lamp({ ...B, lampForm, bulbDiameter, lampDiameter: bulbDiameter + 20, lithoGrid: 0.8 }), g = gridOf(p), mesh = lithoMesh(g, p).mesh, c = bulbCrown(p), H = lampHeightOf(p, g);
+      expect(openEdges(mesh)).toBe(0);
+      const printed = wasm.Manifold.union(solid(mesh).decompose());
+      expect(printed.decompose().length).toBe(1);
+      const hung = printed.rotate([180, 0, 0]).translate([0, 0, H]), o2 = bulbOutline(bulbDiameter);
+      const hit = (dz: number) => [o2.body, o2.face].reduce((a, q) => a + hung.intersect(wasm.Manifold.revolve(new wasm.CrossSection([q]), 360).translate([0, 0, H - c.height + c.widest + dz])).volume(), 0);
+      expect(hit(0)).toBeLessThan(25);
+      expect(hit(1)).toBeGreaterThan(40);
+    }
+    expect(bulbProblem(lamp({ ...B, lampDiameter: bulbDiameter + 3, bulbDiameter }))).toMatch(new RegExp(String(bulbDiameter + 5)));
+  });
+
   it('a hanging dome has its pictures upright: bottom at the tip', () => {
     const p = lamp({ ...B, lampForm: 'dome' }), s = lampShape(p), g = gridOf(p);
     expect(scaleAt(s, 0)).toBeLessThan(0.01);
@@ -128,7 +173,7 @@ describe('ceiling bulb grip', () => {
   it('the picture is upright when it hangs, and the collar follows its settings', () => {
     const p = lamp(B), c = bulbCrown(p);
     expect(bulbCrown(lamp({ ...B, bulbDrop: 15 })).height).toBeCloseTo(c.height + 10);
-    expect(Math.min(...bulbCrown(lamp({ ...B, bulbFit: 1 })).rows.map((r) => r[0]))).toBeCloseTo(59);
+    expect(Math.min(...bulbCrown(lamp({ ...B, bulbFit: 1 })).rows.map((r) => r.r))).toBeCloseTo(59);
     // the grid's first row is the picture's bottom: it must be the far end from the bed
     const g = gridOf(p), m = lithoMesh(g, p).mesh;
     expect(m.pos[2]).toBeCloseTo(lampHeightOf(p, g), 3);

@@ -272,7 +272,7 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
   if (crown && !shape.dome) {
     // from the shade's own cross-section to the round collar; r is from the axis, whatever the direction's length
     next(row(1, (i) => [shape.rt + z[(ny - 1) * nx + i], H + CROWN_STEP, -1]));
-    for (const c of crown.rows) next(row(1, (i) => [crownRadius(c, Math.atan2(dirs[i][1], dirs[i][0])) / Math.hypot(...dirs[i]), H + c[1], -1]));
+    for (const c of crown.rows) next(row(1, (i) => [crownRadius(c, Math.atan2(dirs[i][1], dirs[i][0])) / Math.hypot(...dirs[i]), H + c.z, -1]));
   }
 
   // the inside, from the top down
@@ -303,7 +303,7 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
     else next(q);
   });
   if (crown && shape.dome) {
-    for (const c of [...crown.rows].reverse()) next(row(1, (i) => [crownRadius(c, 0) / Math.hypot(...dirs[i]), rim - c[1], -1]));
+    for (const c of [...crown.rows].reverse()) next(row(1, (i) => [crownRadius(c, Math.atan2(dirs[i][1], dirs[i][0])) / Math.hypot(...dirs[i]), rim - c.z, -1]));
     next(row(1, (i) => [shape.rb + z[i], rim - CROWN_STEP, -1]));
   }
   join(prev!, first!);

@@ -342,7 +342,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
           }
         }
         if (wantsBulb(p)) {
-          const up = lampHeightOf(p, small) - bulbCrown(p).height + bulbCrown(p).widest, o = bulbOutline();
+          const up = lampHeightOf(p, small) - bulbCrown(p).height + bulbCrown(p).widest, o = bulbOutline(p.bulbDiameter);
           parts = [{ name: 'puck', ...roundBody(o.body, up) }, { name: 'lens', ...roundBody(o.face, up) }];
           for (const q of parts) transfer.push(q.pos.buffer, q.idx.buffer);
         }
