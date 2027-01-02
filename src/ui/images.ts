@@ -193,13 +193,13 @@ export class LampImages {
       return (d[j * g.w + i] * (1 - a) + d[j * g.w + i1] * a) * (1 - b) + (d[j1 * g.w + i] * (1 - a) + d[j1 * g.w + i1] * a) * b;
     };
     if (over) {
-      // seen from above, with distances from the tip as on the dome's surface; the front is at the bottom
+      // seen from above (from below if it hangs), with distances from the tip as on the dome's surface; the front is at the bottom (top)
       const q = Math.min(1600, 2 * h), g = panelLuminance(this.list[0], q, q, 2 * S, 2 * S, fill);
       for (let i = 0; i < w; i++) {
         const [ux, uy] = around(shape.sides, (i + 0.5) / w), l = Math.hypot(ux, uy);
         for (let j = 0; j < h; j++) {
-          const r = ((j + 0.5) / h) * (q / 2);
-          out.data[j * w + i] = read(g, q / 2 + (r * ux) / l - 0.5, q / 2 - (r * uy) / l - 0.5);
+          const r = ((shape.hangs ? h - j - 0.5 : j + 0.5) / h) * (q / 2), y = shape.hangs ? -uy : uy;
+          out.data[j * w + i] = read(g, q / 2 + (r * ux) / l - 0.5, q / 2 - (r * y) / l - 0.5);
         }
       }
       return out;

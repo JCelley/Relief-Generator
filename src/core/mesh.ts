@@ -199,6 +199,7 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
   const cols = nx - 1, Y = gridY(g);
   const kz = g.heightMm / shape.S; // whole pixels round the height by a few hundredths
   const S = shape.S, H = shape.H * kz;
+  const rim = shape.dome && crown ? crown.height : 0; // a hanging dome stands on its collar
   const dirs = Array.from({ length: cols }, (_, i) => aroundLamp(shape.sides, (i * g.dx) / g.widthMm));
   const m = new MB();
   /** a row of vertices round the shade, every `st` columns; st = 0: one point on the axis */
@@ -256,11 +257,11 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
       let t = 0;
       for (let i = 0; i < cols; i++) t += z[(j - 1) * nx + i] / cols;
       // where the slanted outside meets the axis
-      r = row(0, () => [0, H + t / Math.max(0.3, w.az), t]);
+      r = row(0, () => [0, rim + H + t / Math.max(0.3, w.az), t]);
     } else {
       r = row(shape.dome ? stride(w.r) : 1, (i) => {
         const t = z[j * nx + i];
-        return [w.r + t * w.ar, (w.z + t * w.az) * kz, t];
+        return [w.r + t * w.ar, rim + (w.z + t * w.az) * kz, t];
       });
     }
     next(r);
@@ -297,10 +298,14 @@ export function lampMesh(g: MachGrid, shape: LampShape, lip = 0, lipT = 2, groov
   ];
   prof.forEach(([r, y], k) => {
     const pole = shape.dome && k === 0;
-    const q = row(pole ? 0 : shape.dome ? stride(r) : 1, () => [r, y, -1]);
+    const q = row(pole ? 0 : shape.dome ? stride(r) : 1, () => [r, rim + y, -1]);
     if (pole) prev = q; // the inside of a dome is a surface of its own up there
     else next(q);
   });
+  if (crown && shape.dome) {
+    for (const c of [...crown.rows].reverse()) next(row(1, (i) => [crownRadius(c, 0) / Math.hypot(...dirs[i]), rim - c[1], -1]));
+    next(row(1, (i) => [shape.rb + z[i], rim - CROWN_STEP, -1]));
+  }
   join(prev!, first!);
   const mesh = m.done(topTris);
   if (meshVolume(mesh) < 0) flip(mesh);

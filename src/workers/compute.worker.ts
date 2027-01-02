@@ -4,7 +4,7 @@ import { toMachiningGrid, MachGrid } from '../core/resample';
 import { fitSurface } from '../core/bspline';
 import { writeStep } from '../core/step';
 import { heightfieldMesh, meshToStl, roundBody, standMesh, decimateGrid, placeOnBed, upsideDown, Mesh } from '../core/mesh';
-import { lithophaneGrid, lithoMesh, lithoRange, lampHeightOf, topFitter } from '../core/litho';
+import { asUsed, lithophaneGrid, lithoMesh, lithoRange, lampHeightOf, topFitter } from '../core/litho';
 import { buildKit, joinLid, kitDims, kitPlacement, kitProblem, LID_H, moved, wantsKit } from '../core/lampKit';
 import { lidPicture, lidPlate } from '../core/lampLid';
 import { THIN } from '../core/lampShape';
@@ -300,7 +300,7 @@ self.onmessage = async (ev: MessageEvent<ComputeRequest>) => {
         const r = lithoMesh(small, p);
         // show a lamp the way up it is used (a top fitter is printed upside down)
         const flipped = isLamp(p) && topFitter(p);
-        const shown = flipped ? upsideDown(r.mesh, lampHeightOf(p, small)) : r.mesh;
+        const shown = flipped ? asUsed(r.mesh, p, small) : r.mesh;
         let parts: PreviewPart[] | undefined;
         if (wantsKit(p) && !kitProblem(p)) {
           try {

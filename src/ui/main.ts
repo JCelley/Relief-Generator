@@ -15,7 +15,7 @@ import { backlitBrightness } from '../core/litho';
 import { BEARINGS, PUCK_LIGHT, RUBBER_FEET, SCREW_PACK, SKATE_PACK, SPIN_SCREWS, MOTOR, MOTOR_CORD, TIRE, TIRE_PACK, USB_SPLITTER, isMotorKit, isSpinKit, kitDims, kitIssue, kitProblem, wantsKit } from '../core/lampKit';
 import { photoLuminance, LampImages, cropDialog, loadLampImage, panelLuminance, type LampImage, type Panel } from './images';
 import { placeDialog } from './placeDialog';
-import { isDomeOver, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
+import { isDomeOver, isHangingDome, isPolygon, lampPanels, lampShape, lampSidesOf, perimeter, scaleAt } from '../core/lampShape';
 import { lidPictureHalf } from '../core/lampLid';
 import { recommend, stepoverFor, scallopHeight, chipRatio, toolLabel, type Material } from '../core/cam';
 import type { Cutter, ToolType } from '../core/cutter';
@@ -27,7 +27,7 @@ import { rasterizeText } from './textRaster';
 import { rasterKey, isCarved, type TextItem } from '../core/text';
 import { lithoTextSpots, remapPics, type LithoText, type LithoTextSpace } from '../core/lithoText';
 import { lampRim, topFitter } from '../core/litho';
-import { BULB_MIN_D, COLLAR_D, bulbCrown, bulbProblem, wantsBulb } from '../core/bulbGrip';
+import { BULB_MIN_D, COLLAR_D, FINGER_DROP, bulbCrown, bulbProblem, wantsBulb } from '../core/bulbGrip';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const MM_PER_IN = 25.4;
@@ -469,10 +469,10 @@ function lampShapePicked(key: 'lampForm' | 'lampCross') {
   lithoTextPanel.render();
 }
 
-/** a shade on a ceiling bulb is open at the bottom and wide enough inside for the bulb to get in */
+/** a shade on a ceiling bulb is wide enough inside for the bulb to get in */
 function bulbSizes() {
   const P = params, form = P.lampForm;
-  if (form === 'straight') P.lampDiameter = Math.max(P.lampDiameter, 150);
+  if (form === 'straight' || form === 'dome') P.lampDiameter = Math.max(P.lampDiameter, 150);
   else if (form === 'cone') {
     P.lampDiameter = Math.max(P.lampDiameter, BULB_MIN_D);
     P.lampTopDiameter = Math.max(P.lampTopDiameter, BULB_MIN_D);
@@ -484,7 +484,6 @@ function bulbSizes() {
   }
 }
 function bulbPicked() {
-  if (params.lampForm === 'dome') params.lampForm = 'straight';
   bulbSizes();
   syncInputs();
 }
@@ -574,15 +573,12 @@ function syncOutputs(force = false) {
     for (const k of ['lampDomeTop', 'lampDomeWall', 'lampDomeMap'] as const) vis(k, lamp && form === 'dome');
     vis('lampDivider', lamp && !isDomeOver(params));
     const name = inputs.get('lampDiameter')?.input.parentElement?.querySelector('label');
-    if (name) name.textContent = shaped ? (poly ? 'Bottom, across' : 'Bottom diameter') : poly ? 'Size across' : 'Lamp diameter';
+    if (name) name.textContent = isHangingDome(params) ? (poly ? 'Top, across' : 'Top diameter') : shaped ? (poly ? 'Bottom, across' : 'Bottom diameter') : poly ? 'Size across' : 'Lamp diameter';
     const topName = inputs.get('lampTopDiameter')?.input.parentElement?.querySelector('label');
     if (topName) topName.textContent = poly ? 'Top, across' : 'Top diameter';
     // a shade with flat sides can't spin round the light
     const spinOpt = inputs.get('lampFitter')?.input.querySelector<HTMLOptionElement>('option[value="spin"]');
     if (spinOpt) spinOpt.disabled = spinOpt.hidden = poly;
-    // a closed dome can't go over a ceiling bulb
-    const domeOpt = inputs.get('lampForm')?.input.querySelector<HTMLOptionElement>('option[value="dome"]');
-    if (domeOpt) domeOpt.disabled = domeOpt.hidden = lamp && params.lampFitter === 'bulb';
     for (const k of ['bulbDrop', 'bulbFit'] as const) vis(k, lamp && params.lampFitter === 'bulb');
     const snap = wantsKit(params);
     vis('lampBearing', isSpinKit(params));
@@ -721,8 +717,8 @@ function lampInfo(s: ReliefStats): string {
   const n = lampPanels(params, lampImgs.list.length), D = params.lampDiameter, shape = lampShape(params), poly = shape.sides > 0;
   const wide = (r: number) => fmtLen(perimeter(shape.sides, r) / n);
   return `
-lamp inside ${poly ? '' : 'Ø '}${fmtLen(D)}${poly ? ' across' : ''}${shape.straight ? '' : ' at the bottom'}${shape.straight || shape.dome ? '' : `, ${fmtLen(2 * shape.rt)} at the top`}, ${fmtLen(params.lampHeight + (shape.dome ? s.zMax : 0))} tall
-${isDomeOver(params) ? 'one picture over the dome' : `${n} ${poly ? 'sides' : n === 1 ? 'picture' : 'pictures'}, each ${wide(shape.rb)} wide${shape.straight ? '' : ` at the bottom${shape.dome ? '' : `, ${wide(shape.rt)} at the top`}`}`}` +
+lamp inside ${poly ? '' : 'Ø '}${fmtLen(D)}${poly ? ' across' : ''}${shape.straight ? '' : shape.hangs ? ' at the top' : ' at the bottom'}${shape.straight || shape.dome ? '' : `, ${fmtLen(2 * shape.rt)} at the top`}, ${fmtLen(params.lampHeight + (shape.dome ? s.zMax : 0))} tall
+${isDomeOver(params) ? 'one picture over the dome' : `${n} ${poly ? 'sides' : n === 1 ? 'picture' : 'pictures'}, each ${wide(shape.rb)} wide${shape.straight ? '' : ` at the ${shape.hangs ? 'top' : 'bottom'}${shape.dome ? '' : `, ${wide(shape.rt)} at the top`}`}`}` +
     kitInfo() +
     (params.lampFitter === 'lip' ? `\nbottom opening Ø ${fmtLen(Math.max(0, D - 2 * params.lampLip))}` : '') +
     (params.lampFitter === 'ring'
@@ -851,6 +847,8 @@ function updateLampTip() {
       tips.push(`The wall leans ${Math.round(s.lean)}° from upright, which may print rough or need supports. Make the shade taller or its sizes closer together to get under 45°.`);
     const bulb = bulbProblem(params);
     if (bulb) tips.push(`Ceiling bulb: ${bulb}.`);
+    else if (isHangingDome(params))
+      tips.push(`Ceiling bulb: print it in PETG (PLA fingers can snap), standing on the collar as the file loads, with a brim. With the light off and the bulb cool, push the dome straight up until the fingers click over the bulb, then pull gently to check that it holds. To take it off, unscrew it together with the bulb, or pull it straight down if it slips. LED bulbs only, and check that the bulb's package allows an enclosed light: a dome holds more heat than an open shade.${params.bulbDrop < FINGER_DROP ? ` A dome's collar is always at least ${fmtLen(FINGER_DROP)} long below the bulb's widest part.` : ''}`);
     else if (wantsBulb(params)) tips.push('Ceiling bulb: print it in PETG, standing on the collar as the file loads, no supports. Use it with an LED bulb only, and check that the bulb\'s package allows a covered or enclosed light. Let the bulb cool before you take it out.');
     if (s.sides && n > s.sides) tips.push(`${n} pictures for ${s.sides} sides: the last ${n - s.sides} ${n - s.sides > 1 ? 'are' : 'is'} not used.`);
     if (isDomeOver(params) && n > 1) tips.push('Only the first picture is used: it covers the whole dome.');

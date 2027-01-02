@@ -27,6 +27,8 @@ export interface LampShape {
   rt: number;
   /** closed at the top */
   dome: boolean;
+  /** a dome that hangs closed end down: `at` still counts from its rim, pictures from its tip */
+  hangs: boolean;
   /** the side view is one straight upright line */
   straight: boolean;
   /** steepest lean of the wall from upright (degrees), and for a dome the radius of the part leaning over 55° */
@@ -43,6 +45,8 @@ const DEG = Math.PI / 180;
 
 export const isPolygon = (p: ReliefParams) => p.lampCross === 'polygon';
 export const isDome = (p: ReliefParams) => p.lampForm === 'dome';
+/** a dome under a ceiling bulb: open at the top, closed at the bottom */
+export const isHangingDome = (p: ReliefParams) => isDome(p) && p.lampFitter === 'bulb';
 /** one picture laid over the whole dome, seen from above */
 export const isDomeOver = (p: ReliefParams) => isDome(p) && p.lampDomeMap === 'over';
 export const lampSidesOf = (p: ReliefParams) => (isPolygon(p) ? Math.min(12, Math.max(3, Math.round(p.lampSides))) : 0);
@@ -67,10 +71,10 @@ export function lampShape(p: ReliefParams): LampShape {
   const H = Math.max(10, p.lampHeight), rb = p.lampDiameter / 2;
   const form = p.lampForm, dome = form === 'dome';
   const rt = dome ? 0 : form === 'straight' ? rb : p.lampTopDiameter / 2;
-  const sides = lampSidesOf(p);
+  const sides = lampSidesOf(p), hangs = isHangingDome(p);
   const C = Math.min(COLLAR, H / 6);
   if (form === 'straight')
-    return { sides, H, S: H, R: rb, rb, rt, dome, straight: true, lean: 0, capR: 0, at: (v) => ({ r: rb, z: v, ar: 1, az: 0 }) };
+    return { sides, H, S: H, R: rb, rb, rt, dome, hangs, straight: true, lean: 0, capR: 0, at: (v) => ({ r: rb, z: v, ar: 1, az: 0 }) };
 
   // the side view as a fine line, then evenly spaced along its length
   const pts: [number, number][] = [];
@@ -123,11 +127,11 @@ export function lampShape(p: ReliefParams): LampShape {
     const mix = (a: Float64Array) => a[k] + (a[k + 1] - a[k]) * f;
     return { r: mix(r), z: mix(z), ar: mix(ar), az: mix(az) };
   };
-  return { sides, H, S, R, rb, rt, dome, straight: false, lean, capR, at };
+  return { sides, H, S, R, rb, rt, dome, hangs, straight: false, lean, capR, at };
 }
 
-/** narrowing of the shade v mm up the wall (1 = its widest) */
-export const scaleAt = (s: LampShape, v: number) => Math.max(1e-3, s.at(v).r / s.R);
+/** narrowing of the shade v mm up the wall as it is used (1 = its widest) */
+export const scaleAt = (s: LampShape, v: number) => Math.max(1e-3, s.at(s.hangs ? s.S - v : v).r / s.R);
 
 /**
  * Columns round the shade for a wanted spacing. A many-sided shade has one on every corner, and a

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bulbCrown, bulbOutline, bulbProblem, bulbRadius } from '../src/core/bulbGrip';
-import { lampShape } from '../src/core/lampShape';
-import { lampHeightOf, lithoMesh } from '../src/core/litho';
+import { bulbCrown, bulbFingers, bulbOutline, bulbProblem, bulbRadius } from '../src/core/bulbGrip';
+import { lampShape, scaleAt } from '../src/core/lampShape';
+import { asUsed, lampHeightOf, lithoMesh } from '../src/core/litho';
 import { upsideDown } from '../src/core/mesh';
 import { freshWasm, gridOf, lamp, openEdges, solid, wasm } from './lampHelpers';
 
@@ -63,8 +63,64 @@ describe('ceiling bulb grip', () => {
     expect(can.max[0]).toBeCloseTo(67, 1);
   });
 
+  it.each([
+    ['round dome', {}],
+    ['narrowest dome', { lampDiameter: 130 }],
+    ['pointed dome', { lampDomeTop: 'pointed', lampDomeWall: 10, lampHeight: 165 }],
+    ['six-sided dome', { lampCross: 'polygon', lampSides: 6 }],
+  ] as [string, Parameters<typeof lamp>[0]][])('%s: one solid whose fingers snap over the bulb', (_, o) => {
+    const p = lamp({ ...B, lampForm: 'dome', ...o, lithoGrid: 0.8 }), g = gridOf(p), mesh = lithoMesh(g, p).mesh, c = bulbCrown(p), H = lampHeightOf(p, g);
+    expect(bulbProblem(p)).toBeNull();
+    expect(openEdges(mesh)).toBe(0);
+    const shells = solid(mesh).decompose(); // the dome and its 16 fingers, which a slicer joins
+    expect(shells.length).toBe(17);
+    for (const s of shells) expect(s.volume()).toBeGreaterThan(100);
+    const printed = wasm.Manifold.union(shells), b = printed.boundingBox();
+    expect(printed.decompose().length).toBe(1);
+    expect(b.min[2]).toBeCloseTo(0, 3);
+    expect(b.max[2]).toBeGreaterThan(H);
+    expect(printed.slice(0.2).area()).toBeGreaterThan(600);
+    // gaps between the fingers up in the can, a closed ring below them
+    expect(printed.slice(c.height - c.widest).decompose().length).toBe(16);
+    expect(printed.slice(c.height - c.widest + 17).decompose().length).toBe(1);
+    const o2 = bulbOutline(), up = H - c.height + c.widest, hung = printed.rotate([180, 0, 0]).translate([0, 0, H]);
+    const whole = [o2.body, o2.face].map((q) => wasm.Manifold.revolve(new wasm.CrossSection([q]), 360));
+    const hit = (dz: number) => whole.reduce((a, q) => a + hung.intersect(q.translate([0, 0, up + dz])).volume(), 0);
+    expect(hit(0)).toBeLessThan(15);
+    expect(hit(1)).toBeGreaterThan(50); // dropping 1 mm would already bend the fingers
+    // they only have to bend about 2 mm for the widest part to pass, and only they are in its way
+    const way = wasm.Manifold.cylinder(60, 62.5, 62.5, 360).translate([0, 0, up]);
+    const inWay = hung.intersect(way).boundingBox();
+    expect(inWay.min[2] - up).toBeGreaterThan(8);
+    const tips = bulbFingers(p)[0].pos;
+    let r = Infinity;
+    for (let k = 0; k < tips.length; k += 3) r = Math.min(r, Math.hypot(tips[k], tips[k + 1]));
+    expect(62.5 - r).toBeGreaterThan(1.5);
+    expect(62.5 - r).toBeLessThan(2.2);
+  });
+
+  it('a hanging dome has its pictures upright: bottom at the tip', () => {
+    const p = lamp({ ...B, lampForm: 'dome' }), s = lampShape(p), g = gridOf(p);
+    expect(scaleAt(s, 0)).toBeLessThan(0.01);
+    expect(scaleAt(s, s.S)).toBeCloseTo(1);
+    // solid band at the rim, which is the top row, and not at the tip
+    const row = (j: number) => Array.from(g.z.subarray(j * g.nx, (j + 1) * g.nx));
+    expect(Math.min(...row(g.ny - 1))).toBeCloseTo(3);
+    expect(Math.min(...[30, 40, 50].flatMap(row))).toBeLessThan(1);
+    // a mark low in the picture ends up near the tip, on the same side as in a shade that is open below
+    const z = g.z.slice().fill(1), i0 = Math.round(g.nx * 0.2), j0 = Math.round(g.ny * 0.35);
+    z[j0 * g.nx + i0] = 3;
+    const spot = (q: typeof p) => {
+      const m = asUsed(lithoMesh({ ...g, z }, q).mesh, q, g), v = m.h.indexOf(3);
+      return { a: Math.atan2(m.pos[3 * v + 1], m.pos[3 * v]), z: m.pos[3 * v + 2] };
+    };
+    const dome = spot(p), open = spot(lamp({ ...B }));
+    expect(dome.z).toBeLessThan(0.4 * s.H);
+    expect(dome.a).toBeCloseTo(open.a, 1);
+  });
+
   it('a shade the bulb can\'t get into is refused', () => {
-    expect(bulbProblem(lamp({ ...B, lampForm: 'dome' }))).toMatch(/dome/);
+    expect(bulbProblem(lamp({ ...B, lampForm: 'dome', lampDiameter: 120 }))).toMatch(/130/);
     expect(bulbProblem(lamp({ ...B, lampForm: 'vase', lampWaist: 110 }))).toMatch(/130/);
     expect(bulbProblem(lamp({ lampDiameter: 80 }))).toBeNull();
   });

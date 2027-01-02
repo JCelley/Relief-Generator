@@ -4,8 +4,8 @@ import { minLithoRadius, type ReliefParams } from './params';
 import { applyLithoTexts } from './lithoText';
 import type { TextField } from './text';
 import { SHADE_GROOVE, wantsKit } from './lampKit';
-import { isDomeOver, lampColumns, lampShape, perimeter, scaleAt } from './lampShape';
-import { bulbCrown, wantsBulb } from './bulbGrip';
+import { isDomeOver, isHangingDome, lampColumns, lampShape, perimeter, scaleAt } from './lampShape';
+import { bulbCrown, bulbFingers, wantsBulb } from './bulbGrip';
 import { Mesh, cylinderMap, heightfieldMesh, maskedMesh, lampMesh, fitterMesh, mergeMeshes, upsideDown } from './mesh';
 
 /**
@@ -57,15 +57,15 @@ export function lithophaneGrid(luminance: Grid, p: ReliefParams, panels = 0, tex
     const band = Math.max(p.lithoBorder, lampRim(p));
     const n = Math.max(1, panels);
     const pw = m.widthMm / n;
-    const top = shape.dome ? Infinity : m.heightMm, div = isDomeOver(p) ? 0 : p.lampDivider / 2;
+    const top = shape.dome && !shape.hangs ? Infinity : m.heightMm, low = shape.hangs ? -Infinity : 0, div = isDomeOver(p) ? 0 : p.lampDivider / 2;
     for (let j = 0; j < m.ny; j++)
       for (let i = 0; i < m.nx; i++) {
         const x = X(i), y = Y(j);
         const dPanel = Math.abs(x - Math.round(x / pw) * pw) * (scales ? scales[j] : 1);
-        if (y < band || y > top - band || dPanel < div) m.z[j * m.nx + i] = tMax;
+        if (y < low + band || y > top - band || dPanel < div) m.z[j * m.nx + i] = tMax;
       }
     const rim = Math.max(lampRim(p), Math.min(1, p.lithoBorder));
-    setTexts((_, y) => y < rim || y > top - rim);
+    setTexts((_, y) => y < low + rim || y > top - rim);
   } else {
     // solid frame following the outline (stiffens the plate, clean edge) and a ring round the hole
     const f = lithoOutline(p, m.widthMm, m.heightMm);
@@ -174,13 +174,21 @@ export function hasOutline(p: ReliefParams): boolean {
   return p.lithoShape === 'rounded' || p.lithoShape === 'oval' || p.lithoShape === 'heart' || p.lithoHole > 0;
 }
 
-/** the fitter is at the top, so the shade prints upside down (a dome has no opening there) */
+/** the fitter is at the top, so the shade prints upside down (a dome only has an opening there when it hangs) */
 export const topFitter = (p: ReliefParams) => wantsBulb(p) || p.lampFitter === 'ring' && p.lampFitterEnd === 'top' && p.lampForm !== 'dome';
 /** height of the shade made from a grid, whose own height is the length of the wall, with its bulb collar */
 export const lampHeightOf = (p: ReliefParams, m: MachGrid) => {
   const s = lampShape(p);
   return (s.H * m.heightMm) / s.S + (wantsBulb(p) ? bulbCrown(p, s).height : 0);
 };
+
+/** a shade that prints upside down, turned the way it is used, its first picture where the grid has it */
+export function asUsed(mesh: Mesh, p: ReliefParams, m: MachGrid): Mesh {
+  const r = upsideDown(mesh, lampHeightOf(p, m));
+  // a hanging dome's strip was turned over about the other axis
+  if (isHangingDome(p)) for (let k = 0; k < r.pos.length; k += 3) { r.pos[k] = -r.pos[k]; r.pos[k + 1] = -r.pos[k + 1]; }
+  return r;
+}
 
 /**
  * Printable mesh of a lithophane grid. Flat shapes lie on their back (Z = 0, picture up); curved
@@ -189,8 +197,11 @@ export const lampHeightOf = (p: ReliefParams, m: MachGrid) => {
 export function lithoMesh(m: MachGrid, p: ReliefParams): { mesh: Mesh; upright: boolean } {
   if (p.lithoShape === 'lamp') {
     const shape = lampShape(p);
+    // a hanging dome is built the way it prints, standing on its collar: its pictures are the other way up
+    if (shape.hangs) m = { ...m, z: m.z.slice().reverse() };
     let mesh = lampMesh(m, shape, p.lampFitter === 'lip' ? p.lampLip : 0, 2, wantsKit(p) ? SHADE_GROOVE : [], wantsBulb(p) ? bulbCrown(p, shape) : undefined);
-    if (wantsBulb(p)) mesh = upsideDown(mesh, lampHeightOf(p, m));
+    if (shape.hangs) for (const f of bulbFingers(p, shape)) mesh = mergeMeshes(mesh, f);
+    else if (wantsBulb(p)) mesh = upsideDown(mesh, lampHeightOf(p, m));
     if (p.lampFitter === 'ring') {
       // the fitter is printed on the bed; a top fitter means printing the shade upside down
       const top = topFitter(p);
